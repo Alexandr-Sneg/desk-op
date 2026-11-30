@@ -1031,17 +1031,16 @@
   function ownShare(tot, own) { var a = 0, o = 0, k; tot = tot || {}; for (k in tot) if (k !== 'service' && k !== 'other') a += tot[k]; own.forEach(function (c) { o += tot[c] || 0; }); return { own: o, all: a, share: a ? o / a : 0, sop: tot.sop || 0 }; }
   // отгрузки по регионам: своё производство, сопутка, под заказ — суммы и доли, итог — отдел РФ
   function regionShares(pr, own) {
-    var zs = ['Ц', 'Ю', 'С', 'Б'], dept = ownShare(pr.tot, own), dOrd = (pr.tot || {}).order || 0;
-    var row = function (name, t, cls) {
+    var dept = ownShare(pr.tot, own);
+    var cell = function (v, sh, cls) { return '<td><b class="' + (cls || '') + '">' + pct(sh) + '</b><div class="small muted">' + mln(v, 1) + ' млн</div></td>'; };
+    var row = function (name, t, tot) {
       var s = ownShare(t, own), ord = (t || {}).order || 0;
-      return '<tr class="' + (cls || '') + '"><td>' + name + '</td><td><b>' + mln(s.all, 1) + '</b></td><td>' + (cls ? '100%' : pct(dept.all ? s.all / dept.all : 0)) + '</td>' +
-        '<td>' + mln(s.own, 1) + '</td><td class="' + (s.all && s.share < 0.7 ? 'neg' : '') + '"><b>' + pct(s.share) + '</b></td>' +
-        '<td class="muted">' + mln(s.sop, 1) + '</td><td>' + pct(s.all ? s.sop / s.all : 0) + '</td>' +
-        '<td class="muted">' + mln(ord, 1) + '</td><td>' + pct(s.all ? ord / s.all : 0) + '</td></tr>';
+      return '<tr class="' + (tot ? 'tot' : '') + '"><td>' + name + '</td><td><b>' + mln(s.all, 1) + '</b><div class="small muted">' + (tot ? 'весь отдел' : pct(dept.all ? s.all / dept.all : 0) + ' отдела') + '</div></td>' +
+        cell(s.own, s.share, s.all && s.share < 0.7 ? 'neg' : '') + cell(s.sop, s.all ? s.sop / s.all : 0) + cell(ord, s.all ? ord / s.all : 0) + '</tr>';
     };
-    return '<div class="tw"><table class="t"><thead><tr><th>Регион</th><th>Отгружено, млн</th><th>Доля в отделе</th><th>Своё, млн</th><th>Доля своего</th><th>Сопутка, млн</th><th>Доля сопутки</th><th>Под заказ, млн</th><th>Доля</th></tr></thead><tbody>' +
-      zs.filter(function (z) { return z !== 'Б' || ownShare(pr.byZone[z], own).all > 0; }).map(function (z) { return row(ZN[z], pr.byZone[z]); }).join('') +
-      row('Отдел РФ', pr.tot, 'tot') + '</tbody></table></div>';
+    return '<div class="tw"><table class="t"><thead><tr><th>Регион</th><th>Отгружено, млн</th><th>Своё</th><th>Сопутка</th><th>Под заказ</th></tr></thead><tbody>' +
+      ['Ц', 'Ю', 'С', 'Б'].filter(function (z) { return z !== 'Б' || ownShare(pr.byZone[z], own).all > 0; }).map(function (z) { return row(ZN[z], pr.byZone[z]); }).join('') +
+      row('Отдел РФ', pr.tot, true) + '</tbody></table></div>';
   }
   function orderTable(rows, cols) {
     if (!rows.length) return '<div class="muted">Нет.</div>';
