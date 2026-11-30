@@ -1006,6 +1006,7 @@
         '<div class="tiles" style="margin-top:12px">' + ['A', 'B', 'C'].map(function (k) { return '<div class="tile"><div class="k">Класс ' + k + ' — ' + { A: '80% выручки', B: 'следующие 15%', C: 'последние 5%' }[k] + '</div><div class="v">' + S[k].n + ' поз.</div><div class="s">' + mln(S[k].s, 1) + ' млн · ' + pct(S[k].s / tot) + '</div></div>'; }).join('') +
         '<div class="tile"><div class="k">Выручка за период</div><div class="v">' + mln(x.total, 1) + ' млн</div><div class="s">' + x.n + ' товаров' + (x.prevTotal ? ' · прошлый период ' + mln(x.prevTotal, 1) : '') + '</div></div></div>' +
         '<div class="note">' + esc(x.title) + '. Выручка — отгрузки отдела РФ (сумма разнесена по позициям): ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела, без РВБ, Нике/Евростандарт и «Интернет Решений» — как приход в «Выполнении». «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
+      html += '<div id="abchist"></div>';
       if (!abcState.grp) {
         var bc = x.byCls, order = ['own_form', 'own_cast', 'own_decor', 'own_cass', 'order', 'sop'];
         html += '<div class="card fold"><h3>Классы по группам товаров</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' +
@@ -1014,6 +1015,7 @@
       if (x.lostA && x.lostA.length) html += '<div class="card fold"><h3>Были в A в прошлом периоде, а сейчас не продаются · ' + x.lostA.length + '</h3><div class="tw"><table class="t"><tbody>' + x.lostA.map(function (r) { return '<tr><td class="l"><b>' + esc(r.art) + '</b> ' + esc(r.name) + '</td><td>' + rub(r.sum) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
       html += '<div class="card"><div class="row" style="margin-bottom:8px"><input type="search" id="aq" placeholder="Артикул или название" value="' + esc(abcState.q) + '" style="flex:1;min-width:0"><div class="seg" id="acl">' + [['', 'Все'], ['A', 'A'], ['B', 'B'], ['C', 'C']].map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (abcState.cls === c[0] ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div></div><div id="alist"></div></div>';
       w.innerHTML = html;
+      groupsHist(w.querySelector('#abchist'), true);
       var al = w.querySelector('#alist');
       var rank = { A: 1, B: 2, C: 3 };
       function draw() {
@@ -1099,7 +1101,7 @@
 
   // доли товарных групп в отгрузках ОП РФ: по месяцам / по годам
   var ghMode = 'y';
-  function groupsHist(box) {
+  function groupsHist(box, open) {
     if (!box) return;
     api('/api/products-hist').then(function (h) {
       if (h.none) { box.innerHTML = ''; return; }
@@ -1118,11 +1120,11 @@
       var body = ghMode === 'y'
         ? h.years.slice().reverse().map(function (y) { var part = y.to === h.cur ? 'январь — ' + MONTHS[+y.to.slice(5) - 1].toLowerCase() : partial(y.y) ? 'неполный в мс' : ''; return row('<b>' + y.y + '</b>', part, y.tot); }).join('')
         : h.months.slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot); }).join('');
-      box.innerHTML = '<div class="card fold"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Отгрузки ОП РФ: доли своего производства и сопутки</h3>' +
+      box.innerHTML = '<div class="card' + (open ? '' : ' fold') + '"><div class="row" style="justify-content:space-between"><h3 style="margin:0">' + (open ? 'Сколько продаём: своё производство, сопутка, под заказ' : 'Отгрузки ОП РФ: доли своего производства и сопутки') + '</h3>' +
         '<div class="seg" id="ghm">' + [['y', 'По годам'], ['m', 'По месяцам']].map(function (b) { return '<button type="button" data-m="' + b[0] + '" class="' + (ghMode === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div></div>' +
         '<div class="tw" style="max-height:65vh;margin-top:10px"><table class="t"><thead><tr><th style="position:sticky;left:0;z-index:2">' + (ghMode === 'y' ? 'Год' : 'Месяц') + '</th><th>Всего, млн</th>' + G.map(function (g) { return '<th>' + g[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
         '<div class="note">Доля от отгрузок товаров (без доставки и услуг), под процентом — млн ₽. Своё = горшки (формовка + литьё) + кассеты + декоративка (кашпо). Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела (до апреля 2024 его в отгрузках не ставили — тогда по текущему владельцу клиента), без РВБ, Нике/Евростандарт и «Интернет Решений». Данные в мс — с 2023 года, полноценно с августа 2023.</div></div>';
-      box.querySelector('#ghm').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === ghMode) return; ghMode = m; groupsHist(box); });
+      box.querySelector('#ghm').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === ghMode) return; ghMode = m; groupsHist(box, open); });
     }).catch(function () { box.innerHTML = ''; });
   }
 
