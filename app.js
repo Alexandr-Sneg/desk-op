@@ -333,6 +333,7 @@
         }).join('') + '<div class="note">Полоса — выполнение ' + (vk.length > 1 ? 'плана 1' : 'плана') + '; чёрная риска — где нужно быть сегодня по рабочим дням. «Без региона» (' + u(f.reg['Б']) + ') входит только в отдел.</div></div>';
       } else html += '<div class="note">На ' + esc(ymName(f.ym)) + ' плана нет — показан только факт.</div>';
       html += '</div>';
+      html += yearCard(f.year);
       // таблица регионов
       html += '<div class="card fold"><h3>Регионы</h3><div class="tw"><table class="t"><thead><tr><th>Регион</th><th>Факт</th>' + vk.map(function (k) { return '<th>' + vn(k) + '</th><th>%</th>'; }).join('') + (f.isCur && vk.length ? '<th>Нужно в день</th>' : '') + '<th>Год назад</th><th>к году</th></tr></thead><tbody>' +
         ['Ц', 'Ю', 'С', 'Б', 'Отдел'].map(function (z) {
@@ -362,6 +363,14 @@
             return '<tr><td>' + cap(ymName(h.ym)) + '<div class="small muted">' + vn(k) + '</div></td>' + ['Ц', 'Ю', 'С', 'Отдел'].map(function (z) { var p = h.plans[k][z]; return '<td>' + num(h.fact[z]) + ' / ' + num(p) + '<div class="small">' + pct(h.fact[z] / p) + '</div></td>'; }).join('') + '</tr>';
           }).join('') + '</tbody></table></div><div class="note">факт / план, ю. Для месяцев с двумя вариантами показан план 1.</div></div>';
       }
+      if (f.years && f.years.length) {
+        html += '<div class="card fold"><h3>План/факт по годам</h3><div class="tw"><table class="t"><thead><tr><th>Год</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th><th>Год назад</th></tr></thead><tbody>' +
+          f.years.map(function (Y) {
+            var P = Y.isCur ? Y.toDate.plan1 : Y.plan.plan1;
+            return '<tr><td><b>' + Y.y + '</b><div class="small muted">' + (Y.isCur ? 'январь — ' + MONTHS[Y.done - 1] + ', план на сегодня' : 'план 1') + '</div></td>' + ['Ц', 'Ю', 'С', 'Отдел'].map(function (z) { return '<td>' + num(Y.fact[z]) + ' / ' + num(P[z]) + '<div class="small">' + pct(Y.fact[z] / P[z]) + '</div></td>'; }).join('') +
+              '<td>' + num(Y.ly['Отдел']) + '<div class="small ' + (Y.fact['Отдел'] >= Y.ly['Отдел'] ? 'pos' : 'neg') + '">' + (Y.ly['Отдел'] ? (Y.fact['Отдел'] >= Y.ly['Отдел'] ? '+' : '') + Math.round((Y.fact['Отдел'] / Y.ly['Отдел'] - 1) * 100) + '%' : '—') + '</div></td></tr>';
+          }).join('') + '</tbody></table></div><div class="note">факт / план, ю. Текущий год — к плану на сегодня (закрытые месяцы + текущий по рабочим дням), «Год назад» — за тот же период. Отдел включает «без региона».</div></div>';
+      }
       html += '<div class="card fold"><h3>Приход по месяцам</h3><div class="tw"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Без рег.</th><th>Отдел</th></tr></thead><tbody>' +
         f.byMonth.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m['Ц']) + '</td><td>' + num(m['Ю']) + '</td><td>' + num(m['С']) + '</td><td>' + num(m['Б']) + '</td><td><b>' + num(m['Отдел']) + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>';
       html += '<div id="grhist"></div>';
@@ -378,6 +387,21 @@
       vk.forEach(function (k, i) { var p = f.plans[k]['Отдел']; series.push({ name: vn(k) + ' (темп)', color: 'var(--plan)', dash: i ? '2 4' : '6 4', values: wdIdx.map(function (n) { return +(p * n / f.wdAll).toFixed(3); }), width: 1.5 }); });
       lineChart(document.getElementById('chart'), f.last, series, f.ym);
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+  // выполнение плана за год (год выбранного месяца)
+  function yearCard(Y) {
+    if (!Y) return '';
+    var vn = { plan1: Y.two ? 'План 1' : 'План', plan2: 'План 2' }, ks = Y.two ? ['plan1', 'plan2'] : ['plan1'], closed = !Y.isCur;
+    var h = '<div class="card"><h3>' + Y.y + ' год: выполнение плана</h3><div class="note" style="margin-top:0">' + (closed ? 'Год закрыт.' : 'Январь — ' + MONTHS[Y.done - 1] + ' (месяц ещё идёт). Чёрная риска — где нужно быть сегодня: план закрытых месяцев + текущий по рабочим дням.') + '</div>';
+    h += '<div style="margin-top:12px">' + ['Отдел', 'Ц', 'Ю', 'С'].map(function (z) {
+      var fa = Y.fact[z], p0 = Y.plan.plan1[z], td = Y.toDate.plan1[z], r0 = p0 ? fa / p0 : 0, pace = p0 ? td / p0 : 1;
+      return '<div class="prog"><div class="lbl"><span><b>' + ZN[z] + '</b> · факт <b>' + u(fa) + '</b>' + (closed ? '' : ' · на сегодня план ' + u(td) + ' — <b>' + pct(td ? fa / td : 0) + '</b>') + '</span><span>' +
+        ks.map(function (k) { return '<span style="white-space:nowrap">' + vn[k] + ' на год ' + u(Y.plan[k][z]) + ' — <b>' + pct(fa / Y.plan[k][z]) + '</b></span>'; }).join(' · ') + ' ' + statusOf(closed ? r0 : (td ? fa / td : 0), closed) + '</span></div>' +
+        '<div class="bar" title="Чёрная риска — где нужно быть сегодня"><i style="width:' + Math.min(100, r0 * 100).toFixed(1) + '%"></i>' + (closed ? '' : '<u style="left:' + Math.min(100, pace * 100).toFixed(1) + '%"></u>') + '</div></div>';
+    }).join('') + '</div>';
+    var lyT = Y.ly['Отдел'], fT = Y.fact['Отдел'];
+    h += '<div class="note">Год назад за тот же период: ' + u(lyT) + (lyT ? ' (' + (fT >= lyT ? '+' : '') + Math.round((fT / lyT - 1) * 100) + '%)' : '') + '. Без региона за год: ' + u(Y.fact['Б']) + ' — входит только в отдел. План года — сумма месячных планов' + (Y.auto ? '; ' + Y.auto + ' мес. из 12 — расчётные (рекорд месяца +5% / +10%), остальные утверждённые' : '') + '. ю = млн ₽, приход денег.</div></div>';
+    return h;
   }
   function bindRefresh(w) {
     var b = document.getElementById('rf'); if (!b) return;
