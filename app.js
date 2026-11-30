@@ -993,6 +993,27 @@
 
   // ---------- ABC-анализ товаров ----------
   var abcState = { period: 'y12', grp: 'own', scope: 'op', q: '', cls: '' };
+  // «Обновить из мс» в ABC: запускает выгрузку данных из мс (факт, заказы, отгрузки — ~5 мин), ждёт окончания и перерисовывает ABC
+  var abcPoll = null;
+  function abcRefresh(w) {
+    var b = w.querySelector('#arf'), m = w.querySelector('#arfmsg'); if (!b) return;
+    var say = function (t, err) { m.style.display = ''; m.className = 'note' + (err ? ' err' : ''); m.textContent = t; };
+    var wait = function () {
+      b.disabled = true; b.textContent = '⏳ Обновляю…'; say('Идёт выгрузка из МойСклад (факт, заказы, отгрузки — обычно около 5 минут). ABC обновится сам, страницу можно не трогать.');
+      clearInterval(abcPoll);
+      abcPoll = setInterval(function () {
+        if (!document.body.contains(b)) { clearInterval(abcPoll); return; }
+        api('/api/jobs').then(function (list) { var j = list.filter(function (x) { return x.id === 'data'; })[0]; if (j && !j.running) { clearInterval(abcPoll); abcWidget(w); } }).catch(function () {});
+      }, 10000);
+    };
+    api('/api/jobs').then(function (list) { var j = list.filter(function (x) { return x.id === 'data'; })[0]; if (j && j.running) wait(); }).catch(function () {});
+    b.addEventListener('click', function () {
+      b.disabled = true;
+      api('/api/jobs/run', { json: { job: 'data' }, soft: true }).then(function (r) {
+        if (r.ok || /уже идёт/.test(r.msg || '')) wait(); else { b.disabled = false; say(r.msg || 'Не получилось запустить', true); }
+      }).catch(function (e) { b.disabled = false; say(e.message, true); });
+    });
+  }
   function abcWidget(w) {
     w.innerHTML = '<div class="loading">Считаю ABC…</div>';
     api('/api/abc?period=' + abcState.period + '&grp=' + abcState.grp + '&scope=' + abcState.scope).then(function (x) {
@@ -1002,7 +1023,8 @@
       var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев') + opt('all', 'Вся история') +
         '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год'); }).join('') + '</optgroup><optgroup label="Месяц">' + x.periods.months.map(function (m) { return opt(m, cap(ymName(m))); }).join('') + '</optgroup></select>' +
         '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
-        '</div>' +
+        (STATIC ? '<a class="btn" style="margin-left:auto" href="' + botLink('upd_data') + '" target="_blank" rel="noopener">↻ Обновить из мс</a>' : '<button class="btn" type="button" id="arf" style="margin-left:auto">↻ Обновить из мс</button>') +
+        '</div><div class="note" id="arfmsg" style="display:none"></div>' +
         '<div class="tiles" style="margin-top:12px">' + ['A', 'B', 'C'].map(function (k) { return '<div class="tile"><div class="k">Класс ' + k + ' — ' + { A: '80% выручки', B: 'следующие 15%', C: 'последние 5%' }[k] + '</div><div class="v">' + S[k].n + ' поз.</div><div class="s">' + mln(S[k].s, 1) + ' млн · ' + pct(S[k].s / tot) + '</div></div>'; }).join('') +
         '<div class="tile"><div class="k">Выручка за период</div><div class="v">' + mln(x.total, 1) + ' млн</div><div class="s">' + x.n + ' товаров' + (x.prevTotal ? ' · прошлый период ' + mln(x.prevTotal, 1) : '') + '</div></div></div>' +
         '<div class="note">' + esc(x.title) + '. Выручка — отгрузки отдела РФ (сумма разнесена по позициям): ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела, без РВБ, Нике/Евростандарт и «Интернет Решений» — как приход в «Выполнении». «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
@@ -1026,6 +1048,7 @@
             return '<tr><td>' + r.i + '</td><td class="l"><b>' + esc(r.art || '') + '</b> ' + esc(r.name) + '</td><td class="l small' + (/^own/.test(r.cls) ? '' : ' muted') + '">' + esc(r.grp) + '</td><td>' + rub(r.sum) + '</td><td>' + num(r.share * 100, 1) + '%</td><td>' + Math.round(r.cum * 100) + '%</td><td><span class="st ' + (r.abc === 'A' ? 'good' : r.abc === 'B' ? 'warn' : 'idle') + '">' + r.abc + '</span></td>' + (x.prevTotal != null ? '<td>' + mv + '</td>' : '') + '<td>' + num(r.qty, 0) + '</td><td>' + r.clients + '</td></tr>';
           }).join('') + '</tbody></table></div>';
       }
+      abcRefresh(w);
       w.querySelector('#aper').addEventListener('change', function () { abcState.period = this.value; abcWidget(w); });
       w.querySelector('#agrp').addEventListener('click', function (e) { var g = e.target.getAttribute('data-g'); if (g == null) return; abcState.grp = g; abcWidget(w); });
       w.querySelector('#acl').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c == null) return; abcState.cls = c; var bs = this.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-c') === c ? 'on' : ''; draw(); });
