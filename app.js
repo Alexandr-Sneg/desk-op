@@ -87,6 +87,8 @@
     var one = { '/api/forecast': 'forecastBlob', '/api/debts': 'debtsBlob', '/api/sleeping': 'sleepingBlob' }[p];
     if (one) return D[one] ? blobJson(D[one]) : Promise.resolve({ none: true });
     if (p === '/api/managers') return Promise.resolve(D.managers || []);
+    if (p === '/api/abc') { var ak = q(url, 'period') + '|' + q(url, 'grp') + '|' + q(url, 'scope'), ab = (D.abcBlobs || {})[ak]; return ab ? blobJson(ab) : Promise.reject(new Error('В копии для телефона этот срез не посчитан — откройте на компе или выберите «Последние 12 месяцев», «Вся история», год или один из последних 13 месяцев.')); }
+    if (p === '/api/income') return D.incomeBlob ? blobJson(D.incomeBlob) : Promise.reject(new Error('нет'));
     if (p === '/api/messages') return D.messagesBlob ? blobJson(D.messagesBlob) : Promise.reject(new Error('Нет данных'));
     if (p === '/api/training') return D.trainingBlob ? blobJson(D.trainingBlob) : Promise.reject(new Error('Нет данных обучения'));
     if (p === '/api/training/answers') { var tb = (D.trainingAnswers || {})[q(url, 'mgr') + '|' + q(url, 'lesson')]; return tb ? blobJson(tb) : Promise.reject(new Error('Нет данных')); }
@@ -137,11 +139,12 @@
 
   // ---------- меню ----------
   var ROUTES = [['home', 'Главная'], ['maneuver', 'Планирование'], ['fact', 'Выполнение'], ['money', 'Деньги'], ['debts', 'Дебиторка'], ['managers', 'Менеджеры'], ['clients', 'Клиентская база'], ['sleeping', 'Засыпающие'],
-    ['plans', 'Планы'], ['prices', 'Прайсы и конкуренты'], ['redaction', 'Редакция'], ['training', 'Обучение'], ['messages', 'Сообщения'], ['system', 'Система']];
+    ['plans', 'Планы'], ['abc', 'ABC'], ['prices', 'Прайсы и конкуренты'], ['redaction', 'Редакция'], ['training', 'Обучение'], ['messages', 'Сообщения'], ['system', 'Система']];
   function drawNav(cur) {
     navEl.innerHTML = ROUTES.map(function (r) {
       return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? '<span class="badge">' + pendingCount + '</span>' : '') + '</a>';
     }).join('');
+    var mg = document.getElementById('menugrid'); if (mg) mg.innerHTML = ROUTES.map(function (r) { return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? ' (' + pendingCount + ')' : '') + '</a>'; }).join('');
     var on = navEl.querySelector('.on'); if (on && on.scrollIntoView && window.innerWidth < 700) try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
   }
   document.getElementById('logout').addEventListener('click', function () {
@@ -162,7 +165,8 @@
     if (r === 'home') return home();
     return section(r);
   }
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', function () { var mg = document.getElementById('menugrid'); if (mg) mg.className = 'menugrid'; route(); });
+  (function () { var b = document.getElementById('menubtn'), mg = document.getElementById('menugrid'); if (b && mg) b.addEventListener('click', function () { mg.className = mg.className.indexOf('open') >= 0 ? 'menugrid' : 'menugrid open'; }); })();
 
   function getSections() { return SECTIONS ? Promise.resolve(SECTIONS) : api('/api/sections').then(function (s) { SECTIONS = s; return s; }); }
 
@@ -257,6 +261,7 @@
       var acts = h.actions;
       html += '<div class="card"><h2>Ждут подтверждения</h2><div id="acts">' + (acts.length ? acts.map(actionHtml).join('') : '<div class="muted">Сейчас ничего не ждёт подтверждения. Правки в мс готовятся кнопками в разделах (задачи по засыпающим и долгам, передача клиента, цены по конкурентам) — и появляются здесь и в Telegram.</div>') +
         ((h.recent || []).length ? '<details style="margin-top:8px"><summary style="cursor:pointer" class="small">Недавние правки за неделю · ' + h.recent.length + '</summary><div style="margin-top:8px">' + h.recent.map(actionHtml).join('') + '</div></details>' : '') + '</div></div>';
+      html += '<div id="homeincome"></div>';
       html += '<div id="homejobs"></div>';
       html += '<div class="card fold"><h3>Лента обновлений</h3><ul class="feed">' + feed.slice(0, 40).map(function (e) {
         var t = String(e.t || ''), when = t.slice(8, 10) + '.' + t.slice(5, 7) + ' ' + t.slice(11, 16);
@@ -265,6 +270,7 @@
       }).join('') + '</ul></div>';
       main.innerHTML = html;
       var ab = document.getElementById('acts'); if (ab) bindActions(ab, home);
+      incomeBlock(document.getElementById('homeincome'));
       jobButtons(document.getElementById('homejobs'), ['data', 'bot', 'prices', 'comp', 'grad', 'pages'], 'Обновить по запросу', true);
     }).catch(fail);
   }
@@ -294,6 +300,7 @@
       if (s.widget === 'money') moneyWidget(w);
       if (s.widget === 'pricing') pricingWidget(w);
       if (s.widget === 'redaction') redactionWidget(w);
+      if (s.widget === 'abc') abcWidget(w);
       if (s.widget === 'training') trainingWidget(w);
       if (s.widget === 'messages') messagesWidget(w);
       if (s.widget === 'system') systemWidget(w);
@@ -938,6 +945,64 @@
         var m = w.querySelector('#pmsg2'); m.className = 'note'; m.textContent = '⏳';
         api('/api/system/password', { json: { old: w.querySelector('#pold').value, new: w.querySelector('#pnew').value }, soft: true }).then(function (r) { m.className = 'note ' + (r.ok ? '' : 'err'); m.textContent = r.msg; if (r.ok) setTimeout(function () { location.href = '/login'; }, 2500); });
       });
+    }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+
+  // ---------- приход денег на главной: день, неделя, месяц, год, вся история ----------
+  function incomeBlock(box) {
+    if (!box) return;
+    api('/api/income').then(function (x) {
+      var dd = function (p) { if (!p.sum) return 'пока нет поступлений' + (p.ly ? ' · год назад ' + num(p.ly, 1) : ''); if (!p.ly) return ''; var c = p.sum / p.ly - 1; return '<span class="' + (c >= 0 ? 'pos' : 'neg') + '">' + (c >= 0 ? '+' : '') + Math.round(c * 100) + '%</span> к прошлому году (' + num(p.ly, 1) + ')'; };
+      var tile = function (k, p, sub) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + num(p.sum, p.sum < 10 ? 2 : 1) + ' ю</div><div class="s">' + (sub || dd(p)) + '</div></div>'; };
+      var mx = 0; x.last14.forEach(function (d) { if (d.sum > mx) mx = d.sum; });
+      var ymx = 0; x.years.forEach(function (y) { if (y.sum > ymx) ymx = y.sum; });
+      box.innerHTML = '<div class="card"><h2>Приход денег</h2><div class="tiles">' + tile('Сегодня', x.today) + tile('Эта неделя', x.week) + tile('Этот месяц', x.month) + tile('С начала года', x.year) +
+        tile('Вся история', x.all, 'с ' + x.all.from.split('-').reverse().join('.')) + '</div><div class="note">ю = млн ₽, банк + касса ООО «АМИНАТРЕЙД», как в «Выполнении». Сравнение — с тем же периодом прошлого года.</div></div>' +
+        '<div class="card fold"><h3>Последние 14 дней</h3><div class="tw"><table class="t"><tbody>' + x.last14.slice().reverse().map(function (d) { return '<tr><td>' + dayLabel(d.d) + '</td><td class="l" style="width:55%"><div class="bar" style="margin:0;height:8px"><i style="width:' + (mx ? d.sum / mx * 100 : 0).toFixed(1) + '%"></i></div></td><td>' + num(d.sum, 2) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
+        '<div class="card fold"><h3>По годам</h3><div class="tw"><table class="t"><thead><tr><th>Год</th><th></th><th>Центр</th><th>Юг</th><th>Север</th><th>Без рег.</th><th>Всего</th></tr></thead><tbody>' + x.years.slice().reverse().map(function (y) { return '<tr><td>' + y.y + '</td><td class="l" style="width:30%"><div class="bar" style="margin:0;height:8px"><i style="width:' + (ymx ? y.sum / ymx * 100 : 0).toFixed(1) + '%"></i></div></td><td>' + num(y['Ц']) + '</td><td>' + num(y['Ю']) + '</td><td>' + num(y['С']) + '</td><td>' + num(y['Б']) + '</td><td><b>' + num(y.sum) + '</b></td></tr>'; }).join('') + '</tbody></table></div><div class="note">Текущий год — по сегодняшний день.</div></div>' +
+        '<div class="card fold"><h3>По месяцам</h3><div class="tw"><table class="t"><tbody>' + x.months.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m.sum) + ' ю</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    }).catch(function () { box.innerHTML = ''; });
+  }
+
+  // ---------- ABC-анализ товаров ----------
+  var abcState = { period: 'y12', grp: 'own', scope: 'op', q: '', cls: '' };
+  function abcWidget(w) {
+    w.innerHTML = '<div class="loading">Считаю ABC…</div>';
+    api('/api/abc?period=' + abcState.period + '&grp=' + abcState.grp + '&scope=' + abcState.scope).then(function (x) {
+      if (x.none) { w.innerHTML = '<div class="card">Данных по позициям отгрузок пока нет — идёт первая выгрузка из мс (около часа).</div>'; return; }
+      var S = x.summary, tot = x.total || 1;
+      var opt = function (v, t) { return '<option value="' + v + '"' + (abcState.period === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+      var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев') + opt('all', 'Вся история') +
+        '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год'); }).join('') + '</optgroup><optgroup label="Месяц">' + x.periods.months.map(function (m) { return opt(m, cap(ymName(m))); }).join('') + '</optgroup></select>' +
+        '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="seg" id="asc">' + [['op', 'Клиенты ОП РФ'], ['all', 'Вся компания']].map(function (g) { return '<button type="button" data-s="' + g[0] + '" class="' + (abcState.scope === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div></div>' +
+        '<div class="tiles" style="margin-top:12px">' + ['A', 'B', 'C'].map(function (k) { return '<div class="tile"><div class="k">Класс ' + k + ' — ' + { A: '80% выручки', B: 'следующие 15%', C: 'последние 5%' }[k] + '</div><div class="v">' + S[k].n + ' поз.</div><div class="s">' + mln(S[k].s, 1) + ' млн · ' + pct(S[k].s / tot) + '</div></div>'; }).join('') +
+        '<div class="tile"><div class="k">Выручка за период</div><div class="v">' + mln(x.total, 1) + ' млн</div><div class="s">' + x.n + ' товаров' + (x.prevTotal ? ' · прошлый период ' + mln(x.prevTotal, 1) : '') + '</div></div></div>' +
+        '<div class="note">' + esc(x.title) + '. Выручка — отгрузки (сумма разнесена по позициям), ' + (abcState.scope === 'op' ? 'клиенты ОП РФ' : 'вся компания') + '. «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
+      if (!abcState.grp) {
+        var bc = x.byCls, order = ['own_form', 'own_cast', 'own_decor', 'own_cass', 'order', 'sop'];
+        html += '<div class="card fold"><h3>Классы по группам товаров</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' +
+          order.filter(function (c) { return bc[c]; }).map(function (c) { var b = bc[c]; return '<tr' + (c === 'sop' || c === 'order' ? ' class="muted"' : '') + '><td class="l">' + esc(x.clsNames[c]) + '</td><td>' + b.A + '</td><td>' + b.B + '</td><td>' + b.C + '</td><td>' + mln(b.s, 1) + '</td><td>' + pct(b.s / tot) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      }
+      if (x.lostA && x.lostA.length) html += '<div class="card fold"><h3>Были в A в прошлом периоде, а сейчас не продаются · ' + x.lostA.length + '</h3><div class="tw"><table class="t"><tbody>' + x.lostA.map(function (r) { return '<tr><td class="l"><b>' + esc(r.art) + '</b> ' + esc(r.name) + '</td><td>' + rub(r.sum) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      html += '<div class="card"><div class="row" style="margin-bottom:8px"><input type="search" id="aq" placeholder="Артикул или название" value="' + esc(abcState.q) + '" style="flex:1;min-width:0"><div class="seg" id="acl">' + [['', 'Все'], ['A', 'A'], ['B', 'B'], ['C', 'C']].map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (abcState.cls === c[0] ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div></div><div id="alist"></div></div>';
+      w.innerHTML = html;
+      var al = w.querySelector('#alist');
+      var rank = { A: 1, B: 2, C: 3 };
+      function draw() {
+        var q = abcState.q.toLowerCase(), rs = x.rows.filter(function (r) { return (!abcState.cls || r.abc === abcState.cls) && (!q || ((r.art || '') + ' ' + r.name).toLowerCase().indexOf(q) >= 0); });
+        al.innerHTML = '<div class="small muted" style="margin-bottom:6px">' + rs.length + ' поз.' + (rs.length > 400 ? ' · показаны первые 400' : '') + '</div><div class="tw" style="max-height:70vh"><table class="t"><thead><tr><th>#</th><th class="l">Товар</th><th class="l">Группа</th><th>Выручка</th><th>Доля</th><th>Накопл.</th><th>Класс</th>' + (x.prevTotal != null ? '<th>Было</th>' : '') + '<th>Кол-во</th><th>Клиентов</th></tr></thead><tbody>' +
+          rs.slice(0, 400).map(function (r) {
+            var mv = r.was == null ? '' : r.was === '—' ? '<span class="small muted">новый</span>' : r.was === r.abc ? r.was : (rank[r.abc] < rank[r.was] ? '<span class="pos">' + r.was + ' ↑</span>' : '<span class="neg">' + r.was + ' ↓</span>');
+            return '<tr><td>' + r.i + '</td><td class="l"><b>' + esc(r.art || '') + '</b> ' + esc(r.name) + '</td><td class="l small' + (/^own/.test(r.cls) ? '' : ' muted') + '">' + esc(r.grp) + '</td><td>' + rub(r.sum) + '</td><td>' + num(r.share * 100, 1) + '%</td><td>' + Math.round(r.cum * 100) + '%</td><td><span class="st ' + (r.abc === 'A' ? 'good' : r.abc === 'B' ? 'warn' : 'idle') + '">' + r.abc + '</span></td>' + (x.prevTotal != null ? '<td>' + mv + '</td>' : '') + '<td>' + num(r.qty, 0) + '</td><td>' + r.clients + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      }
+      w.querySelector('#aper').addEventListener('change', function () { abcState.period = this.value; abcWidget(w); });
+      w.querySelector('#agrp').addEventListener('click', function (e) { var g = e.target.getAttribute('data-g'); if (g == null) return; abcState.grp = g; abcWidget(w); });
+      w.querySelector('#asc').addEventListener('click', function (e) { var g = e.target.getAttribute('data-s'); if (!g) return; abcState.scope = g; abcWidget(w); });
+      w.querySelector('#acl').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c == null) return; abcState.cls = c; var bs = this.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-c') === c ? 'on' : ''; draw(); });
+      w.querySelector('#aq').addEventListener('input', function () { abcState.q = this.value; draw(); });
+      draw();
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
 
