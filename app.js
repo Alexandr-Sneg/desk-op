@@ -95,6 +95,7 @@
     if (p === '/api/competitors') return D.competitorsBlob ? blobJson(D.competitorsBlob) : Promise.resolve({ none: true });
     if (p === '/api/actionpreview') { var ab = (D.previewBlobs || {})[q(url, 'id')]; return ab ? blobJson(ab) : Promise.resolve({ error: 'Детали правки есть на компе' }); }
     if (p === '/api/manager') { var mb = (D.managerBlobs || {})[q(url, 'm')]; return mb ? blobJson(mb) : Promise.resolve({ error: 'Нет данных' }); }
+    if (p === '/api/products-hist') return D.productsHistBlob ? blobJson(D.productsHistBlob) : Promise.resolve({ none: true });
     if (p === '/api/products') { var pb = D.productsBlobs || {}, pm = q(url, 'ym'); if (!pb[pm]) pm = D.productsLast; return pb[pm] ? blobJson(pb[pm]) : Promise.resolve({ none: true }); }
     if (p === '/api/grading/plan') { var n = D.gradPlans[q(url, 'date')]; return n ? blobJson(n) : Promise.reject(new Error('Нет списка')); }
     if (p === '/api/fileinfo') { var fi = D.files[q(url, 'f')]; return fi ? Promise.resolve(fi) : Promise.reject(new Error('Файл не найден')); }
@@ -363,8 +364,10 @@
       }
       html += '<div class="card fold"><h3>Приход по месяцам</h3><div class="tw"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Без рег.</th><th>Отдел</th></tr></thead><tbody>' +
         f.byMonth.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m['Ц']) + '</td><td>' + num(m['Ю']) + '</td><td>' + num(m['С']) + '</td><td>' + num(m['Б']) + '</td><td><b>' + num(m['Отдел']) + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>';
+      html += '<div id="grhist"></div>';
       w.innerHTML = html;
       productsBlock(document.getElementById('prodblock'), f.ym);
+      groupsHist(document.getElementById('grhist'));
       document.getElementById('ym').addEventListener('change', function () { factWidget(w, this.value); });
       bindRefresh(w);
       // данные графика
@@ -1067,6 +1070,35 @@
           var tot = t.own + t.sop + t.order;
           return '<tr><td>' + cap(ymName(t.ym)) + '</td><td class="l" style="width:45%"><div class="bar" style="margin:0;height:10px;display:flex;overflow:hidden"><i style="position:static;width:' + (maxT ? t.own / maxT * 100 : 0).toFixed(1) + '%"></i><i style="position:static;border-radius:0;background:var(--plan);width:' + (maxT ? (t.sop + t.order) / maxT * 100 : 0).toFixed(1) + '%"></i></div></td><td>' + mln(t.own) + '</td><td>' + pct(tot ? t.own / tot : 0) + '</td></tr>';
         }).join('') + '</tbody></table></div><div class="note">Синее — своё производство, серое — сопутка и под заказ. Колонки: своё, млн ₽ и его доля.</div></div></div>';
+    }).catch(function () { box.innerHTML = ''; });
+  }
+
+  // доли товарных групп в отгрузках ОП РФ: по месяцам / по годам
+  var ghMode = 'y';
+  function groupsHist(box) {
+    if (!box) return;
+    api('/api/products-hist').then(function (h) {
+      if (h.none) { box.innerHTML = ''; return; }
+      var G = [['own', 'Своё'], ['pots', 'Горшки'], ['own_cass', 'Кассеты'], ['own_decor', 'Декор'], ['sop', 'Сопутка'], ['order', 'Под заказ']];
+      // неполный год в мс: есть месяцы меньше четверти самого большого (начало учёта)
+      var allOf = function (t) { return ownShare(t, h.own).all; }, mByY = {};
+      h.months.forEach(function (m) { (mByY[m.ym.slice(0, 4)] = mByY[m.ym.slice(0, 4)] || []).push(allOf(m.tot)); });
+      var partial = function (y) { var v = mByY[y] || [], mx = Math.max.apply(null, v.concat(0)); return v.length < 12 || v.some(function (x) { return x < mx / 4; }); };
+      var val = function (t, k) { t = t || {}; return k === 'own' ? h.own.reduce(function (a, c) { return a + (t[c] || 0); }, 0) : k === 'pots' ? (t.own_form || 0) + (t.own_cast || 0) : (t[k] || 0); };
+      var row = function (name, sub, t) {
+        var a = ownShare(t, h.own).all;
+        return '<tr><td style="position:sticky;left:0;background:var(--surface);z-index:1">' + name + (sub ? '<div class="small muted">' + sub + '</div>' : '') + '</td><td><b>' + mln(a, 1) + '</b></td>' + G.map(function (g, i) {
+          var v = val(t, g[0]); return '<td' + (i ? '' : ' style="background:var(--accent-soft)"') + '><b' + (g[0] === 'sop' || g[0] === 'order' ? ' class="muted"' : '') + '>' + pct(a ? v / a : 0) + '</b><div class="small muted">' + mln(v, 1) + '</div></td>';
+        }).join('') + '</tr>';
+      };
+      var body = ghMode === 'y'
+        ? h.years.slice().reverse().map(function (y) { var part = y.to === h.cur ? 'январь — ' + MONTHS[+y.to.slice(5) - 1].toLowerCase() : partial(y.y) ? 'неполный в мс' : ''; return row('<b>' + y.y + '</b>', part, y.tot); }).join('')
+        : h.months.slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot); }).join('');
+      box.innerHTML = '<div class="card fold"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Отгрузки ОП РФ: доли своего производства и сопутки</h3>' +
+        '<div class="seg" id="ghm">' + [['y', 'По годам'], ['m', 'По месяцам']].map(function (b) { return '<button type="button" data-m="' + b[0] + '" class="' + (ghMode === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div></div>' +
+        '<div class="tw" style="max-height:65vh;margin-top:10px"><table class="t"><thead><tr><th style="position:sticky;left:0;z-index:2">' + (ghMode === 'y' ? 'Год' : 'Месяц') + '</th><th>Всего, млн</th>' + G.map(function (g) { return '<th>' + g[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+        '<div class="note">Доля от отгрузок товаров (без доставки и услуг), под процентом — млн ₽. Своё = горшки (формовка + литьё) + кассеты + декоративка (кашпо). Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела (до апреля 2024 его в отгрузках не ставили — тогда по текущему владельцу клиента), без РВБ, Нике/Евростандарт и «Интернет Решений». Данные в мс — с 2023 года, полноценно с августа 2023.</div></div>';
+      box.querySelector('#ghm').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === ghMode) return; ghMode = m; groupsHist(box); });
     }).catch(function () { box.innerHTML = ''; });
   }
 
