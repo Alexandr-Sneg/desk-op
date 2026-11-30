@@ -1331,15 +1331,19 @@
           if (!p) return;
           if (k.slice(0, 4) !== year) { year = k.slice(0, 4); html += '<tr class="grp"><td colspan="8">' + year + '</td></tr>'; }
           var other = dv ? (m[variant.slice(0, 5)] || m.plan || {})['Отдел'] : (bk ? bk[variant === 'plan2' ? 'plan2d' : 'plan1d']['Отдел'] : null);
-          html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.plan && !dv ? ' <span class="small muted">утв.</span>' : '') + (m.auto ? ' <span class="small muted" title="посчитан автоматически по правилу рекорд месяца + надбавка">авто</span>' : '') + '</td><td>' + num(p['Ц']) + '</td><td>' + num(p['Ю']) + '</td><td>' + num(p['С']) + '</td><td><b>' + num(p['Отдел']) + '</b></td>' +
+          // рекорд этого же месяца за прошлые годы: под планом — значение и год; рекорд прошлого/текущего года выделен
+          var rc = (j.records || {})[k] || {}, ry = new Date().getFullYear();
+          var cell = function (z, bold) { var r = rc[z]; var fresh = r && r.y >= ry - 1; return '<td>' + (bold ? '<b>' : '') + num(p[z]) + (bold ? '</b>' : '') + (r ? '<div class="small" style="' + (fresh ? 'color:var(--accent);font-weight:600' : 'color:var(--muted)') + '" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') + '</td>'; };
+          var newRec = fa && rc['Отдел'] && fa['Отдел'] > rc['Отдел'].v;
+          html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.plan && !dv ? ' <span class="small muted">утв.</span>' : '') + (m.auto ? ' <span class="small muted" title="посчитан автоматически по правилу рекорд месяца + надбавка">авто</span>' : '') + '</td>' + cell('Ц') + cell('Ю') + cell('С') + cell('Отдел', true) +
             (dv ? '<td class="small">' + num(bk.dept) + ' <span class="muted">' + bk.src.slice(0, 4) + '</span></td>' : '<td class="small muted">' + (other != null ? num(other) : '—') + '</td>') +
-            '<td>' + (fa ? num(fa['Отдел']) : '—') + '</td><td>' + (fa ? pct(fa['Отдел'] / p['Отдел']) : '') + '</td></tr>';
+            '<td' + (newRec ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (fa ? num(fa['Отдел']) + (newRec ? ' 🏆' : '') : '—') + (newRec ? '<div class="small pos">новый рекорд</div>' : '') + '</td><td>' + (fa ? pct(fa['Отдел'] / p['Отдел']) : '') + '</td></tr>';
         });
         var y27 = keys.filter(function (k) { return k.slice(0, 4) === '2027' && pOf(k); });
         if (y27.length) { var t = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 }; y27.forEach(function (k) { var p = pOf(k); for (var z in t) t[z] += p[z]; }); html += '<tr class="tot"><td>Итого 2027</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td>' + num(t['Отдел']) + '</td><td></td><td></td><td></td></tr>'; }
         html += '</tbody></table></div><div class="note">' + (dv
           ? '<b>Лучший месяц отдела:</b> отдел = лучший такой же месяц отдела за прошлые годы + надбавка; регионы — в тех долях, какие у них были в том рекордном месяце. «Рекорд отдела» — сам рекорд и его год. Это вариант для сравнения; в «Выполнении» и «Планировании» пока считаются планы по рекордам регионов.'
-          : '<b>Рекорды регионов:</b> план региона = рекорд этого же месяца за прошлые годы + надбавка; отдел = большее из суммы регионов и рекорда отдела + надбавка. «Другой способ» — отдел по лучшему месяцу отдела с той же надбавкой. Ноябрь 2026 — утверждённый план.') + ' Округление до 0,5 ю.</div></div>';
+          : '<b>Рекорды регионов:</b> план региона = рекорд этого же месяца за прошлые годы + надбавка; отдел = большее из суммы регионов и рекорда отдела + надбавка. «Другой способ» — отдел по лучшему месяцу отдела с той же надбавкой. Ноябрь 2026 — утверждённый план.') + ' Округление до 0,5 ю. Под планом — <b>рек.</b>: лучший этот же месяц за прошлые годы и его год; <span style="color:var(--accent);font-weight:600">синим</span> — рекорды прошлого и текущего года. 🏆 — факт побил рекорд месяца.</div></div>';
         w.innerHTML = html;
         w.querySelector('#vs').addEventListener('click', function (e) { var v = e.target.getAttribute('data-v'); if (v) { variant = v; draw(); } });
       }
