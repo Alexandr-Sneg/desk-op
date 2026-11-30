@@ -975,10 +975,10 @@
       var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев') + opt('all', 'Вся история') +
         '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год'); }).join('') + '</optgroup><optgroup label="Месяц">' + x.periods.months.map(function (m) { return opt(m, cap(ymName(m))); }).join('') + '</optgroup></select>' +
         '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
-        '<div class="seg" id="asc">' + [['op', 'Клиенты ОП РФ'], ['all', 'Вся компания']].map(function (g) { return '<button type="button" data-s="' + g[0] + '" class="' + (abcState.scope === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div></div>' +
+        '</div>' +
         '<div class="tiles" style="margin-top:12px">' + ['A', 'B', 'C'].map(function (k) { return '<div class="tile"><div class="k">Класс ' + k + ' — ' + { A: '80% выручки', B: 'следующие 15%', C: 'последние 5%' }[k] + '</div><div class="v">' + S[k].n + ' поз.</div><div class="s">' + mln(S[k].s, 1) + ' млн · ' + pct(S[k].s / tot) + '</div></div>'; }).join('') +
         '<div class="tile"><div class="k">Выручка за период</div><div class="v">' + mln(x.total, 1) + ' млн</div><div class="s">' + x.n + ' товаров' + (x.prevTotal ? ' · прошлый период ' + mln(x.prevTotal, 1) : '') + '</div></div></div>' +
-        '<div class="note">' + esc(x.title) + '. Выручка — отгрузки (сумма разнесена по позициям), ' + (abcState.scope === 'op' ? 'клиенты ОП РФ' : 'вся компания') + '. «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
+        '<div class="note">' + esc(x.title) + '. Выручка — отгрузки отдела РФ (сумма разнесена по позициям): ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела, без РВБ, Нике/Евростандарт и «Интернет Решений» — как приход в «Выполнении». «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
       if (!abcState.grp) {
         var bc = x.byCls, order = ['own_form', 'own_cast', 'own_decor', 'own_cass', 'order', 'sop'];
         html += '<div class="card fold"><h3>Классы по группам товаров</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' +
@@ -999,7 +999,6 @@
       }
       w.querySelector('#aper').addEventListener('change', function () { abcState.period = this.value; abcWidget(w); });
       w.querySelector('#agrp').addEventListener('click', function (e) { var g = e.target.getAttribute('data-g'); if (g == null) return; abcState.grp = g; abcWidget(w); });
-      w.querySelector('#asc').addEventListener('click', function (e) { var g = e.target.getAttribute('data-s'); if (!g) return; abcState.scope = g; abcWidget(w); });
       w.querySelector('#acl').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c == null) return; abcState.cls = c; var bs = this.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-c') === c ? 'on' : ''; draw(); });
       w.querySelector('#aq').addEventListener('input', function () { abcState.q = this.value; draw(); });
       draw();
@@ -1030,6 +1029,20 @@
       '</tbody></table></div>';
   }
   function ownShare(tot, own) { var a = 0, o = 0, k; tot = tot || {}; for (k in tot) if (k !== 'service' && k !== 'other') a += tot[k]; own.forEach(function (c) { o += tot[c] || 0; }); return { own: o, all: a, share: a ? o / a : 0, sop: tot.sop || 0 }; }
+  // отгрузки по регионам: своё производство, сопутка, под заказ — суммы и доли, итог — отдел РФ
+  function regionShares(pr, own) {
+    var zs = ['Ц', 'Ю', 'С', 'Б'], dept = ownShare(pr.tot, own), dOrd = (pr.tot || {}).order || 0;
+    var row = function (name, t, cls) {
+      var s = ownShare(t, own), ord = (t || {}).order || 0;
+      return '<tr class="' + (cls || '') + '"><td>' + name + '</td><td><b>' + mln(s.all, 1) + '</b></td><td>' + (cls ? '100%' : pct(dept.all ? s.all / dept.all : 0)) + '</td>' +
+        '<td>' + mln(s.own, 1) + '</td><td class="' + (s.all && s.share < 0.7 ? 'neg' : '') + '"><b>' + pct(s.share) + '</b></td>' +
+        '<td class="muted">' + mln(s.sop, 1) + '</td><td>' + pct(s.all ? s.sop / s.all : 0) + '</td>' +
+        '<td class="muted">' + mln(ord, 1) + '</td><td>' + pct(s.all ? ord / s.all : 0) + '</td></tr>';
+    };
+    return '<div class="tw"><table class="t"><thead><tr><th>Регион</th><th>Отгружено, млн</th><th>Доля в отделе</th><th>Своё, млн</th><th>Доля своего</th><th>Сопутка, млн</th><th>Доля сопутки</th><th>Под заказ, млн</th><th>Доля</th></tr></thead><tbody>' +
+      zs.filter(function (z) { return z !== 'Б' || ownShare(pr.byZone[z], own).all > 0; }).map(function (z) { return row(ZN[z], pr.byZone[z]); }).join('') +
+      row('Отдел РФ', pr.tot, 'tot') + '</tbody></table></div>';
+  }
   function orderTable(rows, cols) {
     if (!rows.length) return '<div class="muted">Нет.</div>';
     return '<div class="tw" style="max-height:60vh"><table class="t"><thead><tr><th>Дата оплаты</th><th class="l">Клиент</th><th class="l">Менеджер</th><th>Заказ</th><th>' + (cols || 'Ожидается') + '</th></tr></thead><tbody>' +
@@ -1044,10 +1057,11 @@
       var cur = ownShare(p.cur.tot, p.own), ly = p.ly ? ownShare(p.ly.tot, p.own) : null;
       var mg = Object.keys(p.cur.byMgr).filter(isMgr).map(function (k) { var s = ownShare(p.cur.byMgr[k], p.own); s.name = k; return s; }).sort(function (a, b) { return b.own - a.own; });
       var maxT = 0; p.trend.forEach(function (t) { if (t.own + t.sop + t.order > maxT) maxT = t.own + t.sop + t.order; });
-      box.innerHTML = '<div class="grid"><div class="card"><h3>Отгрузки: своё производство — главное</h3><div class="tiles" style="margin-bottom:12px">' +
+      box.innerHTML = '<div class="card"><h3>Отгрузки по регионам: своё производство и сопутка</h3>' + regionShares(p.cur, p.own) + '<div class="note">Доли — от отгрузок товаров (без доставки и услуг). Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела, без РВБ, Нике/Евростандарт и «Интернет Решений»; регион — по текущему владельцу клиента, как в приходе выше. ' + (p.ym === p.months[p.months.length - 1] ? 'Месяц ещё идёт.' : '') + '</div></div>' +
+        '<div class="grid"><div class="card"><h3>Отгрузки: своё производство — главное</h3><div class="tiles" style="margin-bottom:12px">' +
         '<div class="tile"><div class="k">Горшки и кассеты</div><div class="v">' + mln(cur.own) + '</div><div class="s">' + pct(cur.share) + ' отгрузок' + (ly ? ' · год назад ' + mln(ly.own) + (ly.own ? ' (' + (cur.own >= ly.own ? '+' : '') + Math.round((cur.own / ly.own - 1) * 100) + '%)' : '') : '') + '</div></div>' +
         '<div class="tile"><div class="k">Сопутка</div><div class="v" style="color:var(--text-2)">' + mln(cur.sop) + '</div><div class="s">' + pct(cur.all ? cur.sop / cur.all : 0) + (ly ? ' · год назад ' + mln(ly.sop) : '') + '</div></div></div>' +
-        groupBars(p.cur.tot, p.cls, p.own) + '<div class="note">Отгрузки клиентам ОП РФ (все юрлица), млн ₽. ' + (p.ym === p.months[p.months.length - 1] ? 'Месяц ещё идёт.' : '') + '</div></div>' +
+        groupBars(p.cur.tot, p.cls, p.own) + '<div class="note">Отгрузки отдела РФ, млн ₽. ' + (p.ym === p.months[p.months.length - 1] ? 'Месяц ещё идёт.' : '') + '</div></div>' +
         '<div class="card fold"><h3>Своё производство по менеджерам</h3><div class="tw"><table class="t"><thead><tr><th>Менеджер</th><th>Своё, млн</th><th>Доля своего</th><th>Сопутка, млн</th></tr></thead><tbody>' +
         mg.map(function (s) { return '<tr><td>' + mgrLink(s.name) + '</td><td><b>' + mln(s.own, 2) + '</b></td><td class="' + (s.share < 0.7 ? 'neg' : '') + '">' + pct(s.share) + '</td><td class="muted">' + mln(s.sop, 2) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         '<h3 style="margin-top:14px">13 месяцев</h3><div class="tw"><table class="t"><tbody>' + p.trend.slice().reverse().map(function (t) {
@@ -1095,9 +1109,8 @@
       // товарные группы месяца
       var os = ownShare(f.products.tot, f.products.own);
       html += '<div class="grid"><div class="card fold"><h3>Что отгружаем в ' + MONTHS[+f.ym.slice(5) - 1].replace(/ь$/, 'е').replace(/й$/, 'е').replace(/т$/, 'те') + '</h3>' + groupBars(f.products.tot, f.products.cls, f.products.own) +
-        '<div class="note">Отгрузки клиентам ОП РФ по всем юрлицам, млн ₽. Своё производство — ' + pct(os.share) + ' отгрузок.</div></div>' +
-        '<div class="card fold"><h3>Своё производство по регионам</h3><div class="tw"><table class="t"><thead><tr><th>Регион</th><th>Своё, млн</th><th>Доля своего</th><th>Сопутка, млн</th></tr></thead><tbody>' +
-        ['Ц', 'Ю', 'С'].map(function (z) { var s = ownShare(f.products.byZone[z], f.products.own); return '<tr><td>' + ZN[z] + '</td><td>' + mln(s.own, 1) + '</td><td>' + pct(s.share) + '</td><td class="muted">' + mln(s.sop, 1) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<div class="note">Отгрузки отдела РФ, млн ₽. Своё производство — ' + pct(os.share) + ' отгрузок.</div></div>' +
+        '<div class="card fold"><h3>Своё производство и сопутка по регионам</h3>' + regionShares(f.products, f.products.own) +
         (f.next && f.next.plans ? '<h3 style="margin-top:16px">' + cap(ymName(f.next.ym)) + ' — задел</h3><div class="note" style="margin-top:0">План: ' + Object.keys(f.next.plans).map(function (k) { return vn(k) + ' ' + num(f.next.plans[k]['Отдел']) + ' ю'; }).join(' · ') + '. Уже стоят даты оплаты на <b>' + mln(f.next.exp) + ' ю</b>.</div>' : '') + '</div></div>';
       // списки
       html += details('Ожидаемые оплаты до конца месяца · ' + f.expList.length + ' · ' + mln(f.expList.reduce(function (s, r) { return s + r.exp; }, 0)) + ' ю', orderTable(f.expList), false);
