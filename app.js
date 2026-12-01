@@ -1437,8 +1437,8 @@
         var ZS = ['Ц', 'Ю', 'С', 'Отдел'], byM = {}, tot = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 };
         fk.forEach(function (k) { (byM[+k.slice(5)] = byM[+k.slice(5)] || []).push(k); });
         var ymS = function (k) { return MONTHS[+k.slice(5) - 1].slice(0, 3) + ' ' + k.slice(0, 4); };
-        var avgCell = function (v, bold) { return (bold ? '<b>' : '') + num(v) + (bold ? '</b>' : '') + '<div class="small muted">80% — ' + num(v * 0.8) + ' · 90% — ' + num(v * 0.9) + '</div>'; };
-        html += '<div class="card"><h3>Средний приход денег по месяцам, ю</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — 80% и 90% от него; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
+        var avgCell = function (v, bold) { return (bold ? '<b>' : '') + num(v) + (bold ? '</b>' : '') + '<div class="small muted">мин. ' + num(v * 0.8) + '</div>'; };
+        html += '<div class="card"><h3>Средний приход денег по месяцам, ю</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — <b>план минимум</b> (мин.) = 80% от среднего; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
           '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th></tr></thead><tbody>';
         for (var mi = 1; mi <= 12; mi++) {
           var ks = byM[mi]; if (!ks) continue;
