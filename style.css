@@ -198,3 +198,7 @@ details.card[open] > summary::before { content: "▾ "; }
 .menugrid.open { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
 .menugrid a { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 12px; color: var(--text); font-weight: 600; }
 .menugrid a.on { border-color: var(--accent); background: var(--accent-soft); }
+/* значения, которые РОП правит сам (Планы): нажать — ввести число */
+.ed { cursor: pointer; border-bottom: 1px dashed var(--accent); }
+.ed:hover { background: var(--accent-soft); }
+.ed.man { color: var(--accent); font-weight: 700; }

@@ -1430,29 +1430,41 @@
     api('/api/plans').then(function (j) {
       var keys = Object.keys(j.months).sort();
       var pOf = function (k) { var m = j.months[k]; return m.plan || m.plan2 || m.plan1; };
+      var ST = j.settings || { addPct: 10, minPct: 80 }, MM = j.minManual || {}, ED = !STATIC;
+      // значение, которое РОП правит сам: на компе — нажал и ввёл число (пусто — вернуть расчёт); в копии для телефона — только просмотр
+      var edv = function (v, attrs, manual) { return ED ? '<span class="ed' + (manual ? ' man' : '') + '" ' + attrs + ' title="Нажмите, чтобы изменить">' + num(v) + '</span>' : num(v); };
       // средний приход по календарным месяцам: каждый месяц — среднее всех закрытых таких же месяцев с декабря 2024 (решение РОП 01.12.2026; окно растёт: 2027, 2028… добавляются сами; текущий месяц не берём)
       var html = '', d0 = new Date(), curYm = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0');
       var fk = Object.keys(j.fact || {}).filter(function (k) { return k >= '2024-12' && k < curYm; }).sort();
+      html += '<div class="card"><h3>Настройки планов</h3>' + (ED
+        ? '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="small">Надбавка к рекорду, %<br><input id="pAdd" type="number" min="0" max="100" step="1" value="' + ST.addPct + '" style="width:90px"></label>' +
+          '<label class="small">План минимум, % от среднего<br><input id="pMin" type="number" min="1" max="200" step="1" value="' + ST.minPct + '" style="width:90px"></label><button id="pSave" class="btn">Сохранить</button><span id="pMsg" class="small"></span></div>' +
+          '<div class="note">Надбавка меняет все планы, которые приложение считает само; поставленные вручную («утв.») не трогает. Любую сумму плана и плана минимум можно поменять в таблицах ниже — нажмите на число.</div>'
+        : '<div class="note" style="margin-top:0">Надбавка к рекорду: <b>' + num(ST.addPct, 0) + '%</b>. План минимум: <b>' + num(ST.minPct, 0) + '%</b> от среднего. Менять — в приложении на компе.</div>') + '</div>';
       if (fk.length) {
         var ZS = ['Ц', 'Ю', 'С', 'Отдел'], byM = {}, tot = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 };
         fk.forEach(function (k) { (byM[+k.slice(5)] = byM[+k.slice(5)] || []).push(k); });
         var ymS = function (k) { return MONTHS[+k.slice(5) - 1].slice(0, 3) + ' ' + k.slice(0, 4); };
-        var avgCell = function (v, bold) { return (bold ? '<b>' : '') + num(v) + (bold ? '</b>' : '') + '<div class="small muted">мин. ' + num(v * 0.8) + '</div>'; };
-        html += '<div class="card"><h3>Средний приход денег по месяцам, ю</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — <b>план минимум</b> (мин.) = 80% от среднего; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
+        // план минимум = minPct% от среднего; ячейку можно переписать вручную (minManual: номер месяца → регион)
+        var minOf = function (mi, z, avg) { var mv = MM[mi] && MM[mi][z]; return mv != null ? { v: mv, man: true } : { v: avg * ST.minPct / 100, man: false }; };
+        var totMin = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 };
+        var avgCell = function (v, bold, mi, z) { var mn = minOf(mi, z, v); totMin[z] += mn.v;
+          return (bold ? '<b>' : '') + num(v) + (bold ? '</b>' : '') + '<div class="small ' + (mn.man ? '' : 'muted') + '">мин. ' + edv(mn.v, 'data-min="' + mi + '" data-z="' + z + '"', mn.man) + (mn.man ? ' <span class="muted">вручную</span>' : '') + '</div>'; };
+        var minRow = function (label, div) { return '<tr class="tot"><td>' + label + '</td>' + ZS.map(function (z) { return '<td>' + num(tot[z] / div) + '<div class="small">мин. ' + num(totMin[z] / div) + '</div></td>'; }).join('') + '</tr>'; };
+        html += '<div class="card"><h3>Средний приход денег по месяцам, ю</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — <b>план минимум</b> (мин.) = ' + num(ST.minPct, 0) + '% от среднего; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
           '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th></tr></thead><tbody>';
         for (var mi = 1; mi <= 12; mi++) {
           var ks = byM[mi]; if (!ks) continue;
           var a = {}; ZS.forEach(function (z) { var s = 0; ks.forEach(function (k) { s += j.fact[k][z] || 0; }); a[z] = s / ks.length; tot[z] += a[z]; });
-          html += '<tr><td>' + cap(MONTHS[mi - 1]) + '</td>' + ['Ц', 'Ю', 'С'].map(function (z) { return '<td>' + avgCell(a[z]) + '</td>'; }).join('') + '<td>' + avgCell(a['Отдел'], true) +
+          html += '<tr><td>' + cap(MONTHS[mi - 1]) + '</td>' + ['Ц', 'Ю', 'С'].map(function (z) { return '<td>' + avgCell(a[z], false, mi, z) + '</td>'; }).join('') + '<td>' + avgCell(a['Отдел'], true, mi, 'Отдел') +
             '<div class="small muted">' + ks.map(function (k) { return k.slice(0, 4) + ': ' + num(j.fact[k]['Отдел']); }).join(' · ') + '</div></td></tr>';
         }
         var nm = Object.keys(byM).length;
-        html += '<tr class="tot"><td>Год</td>' + ZS.map(function (z) { return '<td>' + avgCell(tot[z]) + '</td>'; }).join('') + '</tr>' +
-          '<tr class="tot"><td>В среднем в месяц</td>' + ZS.map(function (z) { return '<td>' + avgCell(tot[z] / nm) + '</td>'; }).join('') + '</tr>' +
-          '</tbody></table></div><div class="note">Отдел больше суммы регионов на клиентов без региона.</div></div>';
+        html += minRow('Год', 1) + minRow('В среднем в месяц', nm) +
+          '</tbody></table></div><div class="note">Отдел больше суммы регионов на клиентов без региона.' + (ED ? ' Чтобы поменять план минимум, нажмите на число после «мин.» и введите своё; пустое поле — вернуть расчёт.' : '') + '</div></div>';
       }
       html += '<div class="card"><h3>План прихода денег, ю</h3>' +
-        '<div class="note" style="margin-top:0">Две части плана, обе +10% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
+        '<div class="note" style="margin-top:0">Две части плана, обе +' + num(ST.addPct, 0) + '% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
         '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Сумма регионов</th><th>Отдел</th></tr></thead><tbody>';
       var year = '', T = {};
       keys.forEach(function (k) {
@@ -1464,16 +1476,26 @@
         // под планом: рекорд этого месяца и его год (свежий — синим); если есть факт — факт и выполнение (✓ — план взят)
         var cell = function (z, bold) {
           var r = rc[z], f = fa ? fa[z] : null, ok = f != null && f >= p[z];
-          return '<td' + (ok ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (bold ? '<b>' : '') + num(p[z]) + (bold ? '</b>' : '') +
+          return '<td' + (ok ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (bold ? '<b>' : '') + edv(p[z], 'data-plan="' + k + '" data-z="' + z + '"', !m.auto) + (bold ? '</b>' : '') +
             (r ? '<div class="small" style="color:var(--accent);font-weight:600" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') +
             (f != null && f > 0 ? '<div class="small ' + (ok ? 'pos' : 'muted') + '">факт ' + num(f) + ' · ' + pct(f / p[z]) + (ok ? ' ✓' : '') + '</div>' : '') + '</td>';
         };
-        html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.auto ? '' : ' <span class="small muted">утв.</span>') + '</td>' + cell('Ц') + cell('Ю') + cell('С') +
+        html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.auto ? '' : ' <span class="small muted">утв.</span>' + (ED ? ' <span class="ed small" data-reset="' + k + '" title="Вернуть план, который считает приложение">↺</span>' : '')) + '</td>' + cell('Ц') + cell('Ю') + cell('С') +
           '<td class="small muted">' + num(p['Ц'] + p['Ю'] + p['С']) + '</td>' + cell('Отдел', true) + '</tr>';
       });
       Object.keys(T).forEach(function (y) { var t = T[y]; html += '<tr class="tot"><td>Итого ' + y + '</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td class="small">' + num(t['Ц'] + t['Ю'] + t['С']) + '</td><td>' + num(t['Отдел']) + '</td></tr>'; });
-      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <span style="color:var(--accent);font-weight:600">рек.</span> — лучший этот же месяц за прошлые годы и его год. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, утверждённый вручную (plans.json), остальные приложение считает само.</div></div>';
+      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <span style="color:var(--accent);font-weight:600">рек.</span> — лучший этот же месяц за прошлые годы и его год. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, поставленный вручную, остальные приложение считает само.' + (ED ? ' Нажмите на сумму плана, чтобы поменять её (пусто — вернуть расчёт); ↺ — вернуть весь месяц к расчёту.' : '') + '</div></div>';
       w.innerHTML = html;
+      if (!ED) return;
+      var save = function (b) { return api('/api/plans/save', { json: b }).then(function (r) { if (!r.ok) { alert(r.msg || 'Не сохранилось'); return; } plansWidget(w); }).catch(function (e) { alert('Не сохранилось: ' + e.message); }); };
+      w.querySelector('#pSave').onclick = function () { w.querySelector('#pMsg').textContent = 'Сохраняю…'; save({ op: 'settings', addPct: w.querySelector('#pAdd').value, minPct: w.querySelector('#pMin').value }); };
+      w.onclick = function (e) {
+        var t = e.target.closest ? e.target.closest('.ed') : null; if (!t) return;
+        var z = t.getAttribute('data-z'), zn = { 'Ц': 'Центр', 'Ю': 'Юг', 'С': 'Север', 'Отдел': 'Отдел' }[z];
+        if (t.hasAttribute('data-reset')) { var ym = t.getAttribute('data-reset'); if (confirm('Вернуть план на ' + ymName(ym) + ' к расчёту приложения (рекорд +' + ST.addPct + '%)?')) save({ op: 'planReset', ym: ym }); return; }
+        if (t.hasAttribute('data-min')) { var mi = +t.getAttribute('data-min'), v = prompt('План минимум — ' + MONTHS[mi - 1] + ', ' + zn + ', млн ₽.\nПустое поле — вернуть расчёт (' + ST.minPct + '% от среднего).', t.textContent.replace(/\s/g, '')); if (v !== null) save({ op: 'min', m: mi, z: z, v: v.trim() }); return; }
+        if (t.hasAttribute('data-plan')) { var pk = t.getAttribute('data-plan'), v2 = prompt('План — ' + ymName(pk) + ', ' + zn + ', млн ₽.\nПустое поле — вернуть расчёт приложения.', t.textContent.replace(/\s/g, '')); if (v2 !== null) save({ op: 'plan', ym: pk, z: z, v: v2.trim() }); }
+      };
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
 
