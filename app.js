@@ -1411,7 +1411,7 @@
   // ---------- планы ----------
   function plansWidget(w) {
     api('/api/plans').then(function (j) {
-      var keys = Object.keys(j.months).sort(), ry = new Date().getFullYear();
+      var keys = Object.keys(j.months).sort();
       var pOf = function (k) { var m = j.months[k]; return m.plan || m.plan2 || m.plan1; };
       var html = '<div class="card"><h3>План прихода денег, ю</h3>' +
         '<div class="note" style="margin-top:0">Две части плана, обе +10% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
@@ -1425,16 +1425,16 @@
         var rc = (j.records || {})[k] || {};
         // под планом: рекорд этого месяца и его год (свежий — синим); если есть факт — факт и выполнение (✓ — план взят)
         var cell = function (z, bold) {
-          var r = rc[z], fresh = r && r.y >= ry - 1, f = fa ? fa[z] : null, ok = f != null && f >= p[z];
+          var r = rc[z], f = fa ? fa[z] : null, ok = f != null && f >= p[z];
           return '<td' + (ok ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (bold ? '<b>' : '') + num(p[z]) + (bold ? '</b>' : '') +
-            (r ? '<div class="small" style="' + (fresh ? 'color:var(--accent);font-weight:600' : 'color:var(--muted)') + '" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') +
+            (r ? '<div class="small" style="color:var(--accent);font-weight:600" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') +
             (f != null && f > 0 ? '<div class="small ' + (ok ? 'pos' : 'muted') + '">факт ' + num(f) + ' · ' + pct(f / p[z]) + (ok ? ' ✓' : '') + '</div>' : '') + '</td>';
         };
         html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.auto ? '' : ' <span class="small muted">утв.</span>') + '</td>' + cell('Ц') + cell('Ю') + cell('С') +
           '<td class="small muted">' + num(p['Ц'] + p['Ю'] + p['С']) + '</td>' + cell('Отдел', true) + '</tr>';
       });
       Object.keys(T).forEach(function (y) { var t = T[y]; html += '<tr class="tot"><td>Итого ' + y + '</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td class="small">' + num(t['Ц'] + t['Ю'] + t['С']) + '</td><td>' + num(t['Отдел']) + '</td></tr>'; });
-      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <b>рек.</b> — лучший этот же месяц за прошлые годы и его год; <span style="color:var(--accent);font-weight:600">синим</span> — рекорды прошлого и текущего года. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, утверждённый вручную (plans.json), остальные приложение считает само.</div></div>';
+      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <span style="color:var(--accent);font-weight:600">рек.</span> — лучший этот же месяц за прошлые годы и его год. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, утверждённый вручную (plans.json), остальные приложение считает само.</div></div>';
       w.innerHTML = html;
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
