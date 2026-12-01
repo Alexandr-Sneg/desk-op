@@ -245,7 +245,7 @@
         var vk = f.plans ? Object.keys(f.plans) : [], pace = f.wdAll ? f.wdDone / f.wdAll : null;
         html += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Приход денег — ' + esc(ymName(f.ym)) + '</h2><a href="#fact" class="small">Подробно →</a></div><div class="tiles">' +
           '<div class="tile"><div class="k">Факт отдела</div><div class="v">' + u(f.reg['Отдел']) + '</div><div class="s">' + (f.isCur ? 'прошло ' + f.wdDone + ' из ' + f.wdAll + ' раб. дней' : 'месяц закрыт') + '</div></div>' +
-          vk.map(function (k) { var pl = f.plans[k]['Отдел'], r = f.reg['Отдел'] / pl; return '<div class="tile"><div class="k">' + esc(k === 'plan' ? 'План' : k === 'plan1' ? 'План 1 (+5%)' : 'План 2 (+10%)') + ': ' + u(pl) + '</div><div class="v">' + pct(r) + '</div><div class="s">' + statusOf(f.isCur ? r / pace : r, !f.isCur) + '</div></div>'; }).join('') +
+          vk.map(function (k) { var pl = f.plans[k]['Отдел'], r = f.reg['Отдел'] / pl; return '<div class="tile"><div class="k">' + esc(k === 'plan' ? 'План' : k === 'plan1' ? 'План 1' : 'План 2') + ': ' + u(pl) + '</div><div class="v">' + pct(r) + '</div><div class="s">' + statusOf(f.isCur ? r / pace : r, !f.isCur) + '</div></div>'; }).join('') +
           ['Ц', 'Ю', 'С'].map(function (z) { var pl = vk.length ? f.plans[vk[0]][z] : null; return '<div class="tile"><div class="k">' + ZN[z] + '</div><div class="v">' + u(f.reg[z]) + '</div><div class="s">' + (pl ? pct(f.reg[z] / pl) + ' плана' + (vk.length > 1 ? ' 1' : '') : '') + '</div></div>'; }).join('') +
           '</div>';
         var ex = h.extra || {};
@@ -400,7 +400,7 @@
         '<div class="bar" title="Чёрная риска — где нужно быть сегодня"><i style="width:' + Math.min(100, r0 * 100).toFixed(1) + '%"></i>' + (closed ? '' : '<u style="left:' + Math.min(100, pace * 100).toFixed(1) + '%"></u>') + '</div></div>';
     }).join('') + '</div>';
     var lyT = Y.ly['Отдел'], fT = Y.fact['Отдел'];
-    h += '<div class="note">Год назад за тот же период: ' + u(lyT) + (lyT ? ' (' + (fT >= lyT ? '+' : '') + Math.round((fT / lyT - 1) * 100) + '%)' : '') + '. Без региона за год: ' + u(Y.fact['Б']) + ' — входит только в отдел. План года — сумма месячных планов' + (Y.auto ? '; ' + Y.auto + ' мес. из 12 — расчётные (рекорд месяца +5% / +10%), остальные утверждённые' : '') + '. ю = млн ₽, приход денег.</div></div>';
+    h += '<div class="note">Год назад за тот же период: ' + u(lyT) + (lyT ? ' (' + (fT >= lyT ? '+' : '') + Math.round((fT / lyT - 1) * 100) + '%)' : '') + '. Без региона за год: ' + u(Y.fact['Б']) + ' — входит только в отдел. План года — сумма месячных планов' + (Y.auto ? '; ' + Y.auto + ' мес. из 12 — расчётные (рекорд месяца +10%: регионы — от своих рекордов, отдел — от рекорда отдела), остальные утверждённые' : '') + '. ю = млн ₽, приход денег.</div></div>';
     return h;
   }
   function bindRefresh(w) {
@@ -1411,36 +1411,31 @@
   // ---------- планы ----------
   function plansWidget(w) {
     api('/api/plans').then(function (j) {
-      var keys = Object.keys(j.months).sort(), variant = 'plan1', best = j.best || {};
-      var V = [['plan1', 'Рекорды регионов +5%'], ['plan2', 'Рекорды регионов +10%'], ['plan1d', 'Лучший месяц отдела +5%'], ['plan2d', 'Лучший месяц отдела +10%']];
-      var pOf = function (k) { var m = j.months[k]; if (variant === 'plan1d' || variant === 'plan2d') return best[k] ? best[k][variant] : null; return m[variant] || m.plan; };
-      function draw() {
-        var dv = variant.slice(-1) === 'd';
-        var html = '<div class="card"><h3>План прихода денег, ю</h3><div class="seg" id="vs">' + V.map(function (v) { return '<button type="button" data-v="' + v[0] + '" class="' + (variant === v[0] ? 'on' : '') + '">' + v[1] + '</button>'; }).join('') + '</div>' +
-          '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th>' + (dv ? '<th>Рекорд отдела</th>' : '<th>Другой способ</th>') + '<th>Факт</th><th>%</th></tr></thead><tbody>';
-        var year = '';
-        keys.forEach(function (k) {
-          var m = j.months[k], p = pOf(k), fa = j.fact[k], bk = best[k];
-          if (!p) return;
-          if (k.slice(0, 4) !== year) { year = k.slice(0, 4); html += '<tr class="grp"><td colspan="8">' + year + '</td></tr>'; }
-          var other = dv ? (m[variant.slice(0, 5)] || m.plan || {})['Отдел'] : (bk ? bk[variant === 'plan2' ? 'plan2d' : 'plan1d']['Отдел'] : null);
-          // рекорд этого же месяца за прошлые годы: под планом — значение и год; рекорд прошлого/текущего года выделен
-          var rc = (j.records || {})[k] || {}, ry = new Date().getFullYear();
-          var cell = function (z, bold) { var r = rc[z]; var fresh = r && r.y >= ry - 1; return '<td>' + (bold ? '<b>' : '') + num(p[z]) + (bold ? '</b>' : '') + (r ? '<div class="small" style="' + (fresh ? 'color:var(--accent);font-weight:600' : 'color:var(--muted)') + '" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') + '</td>'; };
-          var newRec = fa && rc['Отдел'] && fa['Отдел'] > rc['Отдел'].v;
-          html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.plan && !dv ? ' <span class="small muted">утв.</span>' : '') + (m.auto ? ' <span class="small muted" title="посчитан автоматически по правилу рекорд месяца + надбавка">авто</span>' : '') + '</td>' + cell('Ц') + cell('Ю') + cell('С') + cell('Отдел', true) +
-            (dv ? '<td class="small">' + num(bk.dept) + ' <span class="muted">' + bk.src.slice(0, 4) + '</span></td>' : '<td class="small muted">' + (other != null ? num(other) : '—') + '</td>') +
-            '<td' + (newRec ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (fa ? num(fa['Отдел']) + (newRec ? ' 🏆' : '') : '—') + (newRec ? '<div class="small pos">новый рекорд</div>' : '') + '</td><td>' + (fa ? pct(fa['Отдел'] / p['Отдел']) : '') + '</td></tr>';
-        });
-        var y27 = keys.filter(function (k) { return k.slice(0, 4) === '2027' && pOf(k); });
-        if (y27.length) { var t = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 }; y27.forEach(function (k) { var p = pOf(k); for (var z in t) t[z] += p[z]; }); html += '<tr class="tot"><td>Итого 2027</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td>' + num(t['Отдел']) + '</td><td></td><td></td><td></td></tr>'; }
-        html += '</tbody></table></div><div class="note">' + (dv
-          ? '<b>Лучший месяц отдела:</b> отдел = лучший такой же месяц отдела за прошлые годы + надбавка; регионы — в тех долях, какие у них были в том рекордном месяце. «Рекорд отдела» — сам рекорд и его год. Это вариант для сравнения; в «Выполнении» и «Планировании» пока считаются планы по рекордам регионов.'
-          : '<b>Рекорды регионов:</b> план региона = рекорд этого же месяца за прошлые годы + надбавка; отдел = большее из суммы регионов и рекорда отдела + надбавка. «Другой способ» — отдел по лучшему месяцу отдела с той же надбавкой. Ноябрь 2026 — утверждённый план.') + ' Округление до 0,5 ю. Под планом — <b>рек.</b>: лучший этот же месяц за прошлые годы и его год; <span style="color:var(--accent);font-weight:600">синим</span> — рекорды прошлого и текущего года. 🏆 — факт побил рекорд месяца.</div></div>';
-        w.innerHTML = html;
-        w.querySelector('#vs').addEventListener('click', function (e) { var v = e.target.getAttribute('data-v'); if (v) { variant = v; draw(); } });
-      }
-      draw();
+      var keys = Object.keys(j.months).sort(), ry = new Date().getFullYear();
+      var pOf = function (k) { var m = j.months[k]; return m.plan || m.plan2 || m.plan1; };
+      var html = '<div class="card"><h3>План прихода денег, ю</h3>' +
+        '<div class="note" style="margin-top:0">Две части плана, обе +10% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
+        '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Сумма регионов</th><th>Отдел</th></tr></thead><tbody>';
+      var year = '', T = {};
+      keys.forEach(function (k) {
+        var m = j.months[k], p = pOf(k), fa = j.fact[k];
+        if (!p) return;
+        if (k.slice(0, 4) !== year) { year = k.slice(0, 4); html += '<tr class="grp"><td colspan="6">' + year + '</td></tr>'; }
+        var t = T[year] = T[year] || { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 }; for (var z in t) t[z] += p[z] || 0;
+        var rc = (j.records || {})[k] || {};
+        // под планом: рекорд этого месяца и его год (свежий — синим); если есть факт — факт и выполнение (✓ — план взят)
+        var cell = function (z, bold) {
+          var r = rc[z], fresh = r && r.y >= ry - 1, f = fa ? fa[z] : null, ok = f != null && f >= p[z];
+          return '<td' + (ok ? ' style="background:rgba(12,163,12,.14)"' : '') + '>' + (bold ? '<b>' : '') + num(p[z]) + (bold ? '</b>' : '') +
+            (r ? '<div class="small" style="' + (fresh ? 'color:var(--accent);font-weight:600' : 'color:var(--muted)') + '" title="рекорд этого месяца за прошлые годы">рек. ' + num(r.v) + ' · ' + r.y + '</div>' : '') +
+            (f != null && f > 0 ? '<div class="small ' + (ok ? 'pos' : 'muted') + '">факт ' + num(f) + ' · ' + pct(f / p[z]) + (ok ? ' ✓' : '') + '</div>' : '') + '</td>';
+        };
+        html += '<tr><td>' + cap(MONTHS[+k.slice(5) - 1]) + (m.auto ? '' : ' <span class="small muted">утв.</span>') + '</td>' + cell('Ц') + cell('Ю') + cell('С') +
+          '<td class="small muted">' + num(p['Ц'] + p['Ю'] + p['С']) + '</td>' + cell('Отдел', true) + '</tr>';
+      });
+      Object.keys(T).forEach(function (y) { var t = T[y]; html += '<tr class="tot"><td>Итого ' + y + '</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td class="small">' + num(t['Ц'] + t['Ю'] + t['С']) + '</td><td>' + num(t['Отдел']) + '</td></tr>'; });
+      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <b>рек.</b> — лучший этот же месяц за прошлые годы и его год; <span style="color:var(--accent);font-weight:600">синим</span> — рекорды прошлого и текущего года. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, утверждённый вручную (plans.json), остальные приложение считает само.</div></div>';
+      w.innerHTML = html;
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
 
