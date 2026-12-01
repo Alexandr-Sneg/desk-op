@@ -1023,9 +1023,11 @@
       var pe = abcState.period, pY = /^\d{4}/.test(pe) ? pe.slice(0, 4) : pe, pM = /^\d{4}-\d{2}$/.test(pe) ? pe.slice(5) : '';
       var opt = function (v, t, on) { return '<option value="' + v + '"' + (on ? ' selected' : '') + '>' + esc(t) + '</option>'; };
       var mOfY = /^\d{4}$/.test(pY) ? x.periods.months.filter(function (m) { return m.slice(0, 4) === pY; }).slice().reverse() : [];
-      var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев', pY === 'y12') + opt('all', 'Вся история', pY === 'all') +
+      // два списка периода (год, месяц) — вверху ABC и в карточке «Формовка и литьё»; оба меняют один и тот же период
+      var perSel = function () { return '<select class="aper">' + opt('y12', 'Последние 12 месяцев', pY === 'y12') + opt('all', 'Вся история', pY === 'all') +
         '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год', pY === y); }).join('') + '</optgroup></select>' +
-        '<select id="amon"' + (mOfY.length ? '' : ' disabled') + '>' + opt('', mOfY.length ? 'Весь год' : '—', !pM) + mOfY.map(function (m) { return opt(m.slice(5), cap(MONTHS[+m.slice(5) - 1]), pM === m.slice(5)); }).join('') + '</select>' +
+        '<select class="amon"' + (mOfY.length ? '' : ' disabled') + '>' + opt('', mOfY.length ? 'Весь год' : '—', !pM) + mOfY.map(function (m) { return opt(m.slice(5), cap(MONTHS[+m.slice(5) - 1]), pM === m.slice(5)); }).join('') + '</select>'; };
+      var html = '<div class="card"><div class="row">' + perSel() +
         '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['form', 'Формовка'], ['cast', 'Литьё'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
         (STATIC ? '<a class="btn" style="margin-left:auto" href="' + botLink('upd_data') + '" target="_blank" rel="noopener">↻ Обновить из мс</a>' : '<button class="btn" type="button" id="arf" style="margin-left:auto">↻ Обновить из мс</button>') +
         '</div><div class="note" id="arfmsg" style="display:none"></div>' +
@@ -1041,12 +1043,13 @@
           return tr('<b>' + esc(x.techNames[t]) + '</b>', bt[t], 'grp2') + subs.filter(function (k) { return bt[t].sub[k]; }).map(function (k) { return tr('<span style="padding-left:14px">' + esc(x.subNames[k]) + '</span>', bt[t].sub[k]); }).join('');
         }).join('');
         if (!abcState.grp) body += ['order', 'sop'].filter(function (c) { return bc[c]; }).map(function (c) { return tr(esc(x.clsNames[c]), bc[c], 'muted'); }).join('');
-        html += '<div class="card' + (abcState.grp ? '' : ' fold') + '"><h3>' + (abcState.grp ? 'Формовка и литьё' : 'Классы по группам товаров') + '</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+        html += '<div class="card' + (abcState.grp ? '' : ' fold') + '"><h3>' + (abcState.grp ? 'Формовка и литьё' : 'Классы по группам товаров') + ' · ' + esc(x.title) + '</h3><div class="row" style="margin-bottom:8px">' + perSel() + '</div><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
           '<div class="note">Формовка — формованные горшки, кассеты, кашпо (FK/FB). Литьё — литьевые горшки, кассеты (в т.ч. INVITRO), кашпо (IK) и декоративная линейка. По папкам в мс. A/B/C — сколько позиций в классе.</div></div>';
       }
       if (x.lostA && x.lostA.length) html += '<div class="card fold"><h3>Были в A в прошлом периоде, а сейчас не продаются · ' + x.lostA.length + '</h3><div class="tw"><table class="t"><tbody>' + x.lostA.map(function (r) { return '<tr><td class="l"><b>' + esc(r.art) + '</b> ' + esc(r.name) + '</td><td>' + rub(r.sum) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
       html += '<div class="card"><div class="row" style="margin-bottom:8px"><input type="search" id="aq" placeholder="Артикул или название" value="' + esc(abcState.q) + '" style="flex:1;min-width:0"><div class="seg" id="acl">' + [['', 'Все'], ['A', 'A'], ['B', 'B'], ['C', 'C']].map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (abcState.cls === c[0] ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div></div><div id="alist"></div></div>';
       w.innerHTML = html;
+      if (/^\d{4}$/.test(pY)) ghYear = pY;   // год, выбранный вверху ABC, — и в «Сколько продаём»
       groupsHist(w.querySelector('#abchist'), true);
       var al = w.querySelector('#alist');
       var rank = { A: 1, B: 2, C: 3 };
@@ -1059,8 +1062,8 @@
           }).join('') + '</tbody></table></div>';
       }
       abcRefresh(w);
-      w.querySelector('#aper').addEventListener('change', function () { abcState.period = this.value; abcWidget(w); });
-      w.querySelector('#amon').addEventListener('change', function () { abcState.period = this.value ? pY + '-' + this.value : pY; abcWidget(w); });
+      [].forEach.call(w.querySelectorAll('.aper'), function (el) { el.addEventListener('change', function () { abcState.period = this.value; abcWidget(w); }); });
+      [].forEach.call(w.querySelectorAll('.amon'), function (el) { el.addEventListener('change', function () { abcState.period = this.value ? pY + '-' + this.value : pY; abcWidget(w); }); });
       w.querySelector('#agrp').addEventListener('click', function (e) { var g = e.target.getAttribute('data-g'); if (g == null) return; abcState.grp = g; abcWidget(w); });
       w.querySelector('#acl').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c == null) return; abcState.cls = c; var bs = this.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-c') === c ? 'on' : ''; draw(); });
       w.querySelector('#aq').addEventListener('input', function () { abcState.q = this.value; draw(); });
@@ -1134,7 +1137,7 @@
   }
 
   // доли товарных групп в отгрузках ОП РФ: по месяцам / по годам
-  var ghMode = 'y';
+  var ghMode = 'y', ghYear = String(new Date().getFullYear());   // в «По месяцам» — выбранный год ('' — все)
   function groupsHist(box, open) {
     if (!box) return;
     api('/api/products-hist').then(function (h) {
@@ -1153,11 +1156,14 @@
       };
       var body = ghMode === 'y'
         ? h.years.slice().reverse().map(function (y) { var part = y.to === h.cur ? 'январь — ' + MONTHS[+y.to.slice(5) - 1].toLowerCase() : partial(y.y) ? 'неполный в мс' : ''; return row('<b>' + y.y + '</b>', part, y.tot, y.tech); }).join('')
-        : h.months.slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot, m.tech); }).join('');
+        : (function () { var y = ghYear && h.years.filter(function (x) { return x.y === ghYear; })[0]; return y ? row('<b>Итого ' + y.y + '</b>', y.to === h.cur ? 'по сегодня' : '', y.tot, y.tech).replace('<tr>', '<tr class="tot">') : ''; })() + h.months.filter(function (m) { return !ghYear || m.ym.slice(0, 4) === ghYear; }).slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot, m.tech); }).join('');
       box.innerHTML = '<div class="card' + (open ? '' : ' fold') + '"><div class="row" style="justify-content:space-between"><h3 style="margin:0">' + (open ? 'Сколько продаём: своё производство, сопутка, под заказ' : 'Отгрузки ОП РФ: доли своего производства и сопутки') + '</h3>' +
-        '<div class="seg" id="ghm">' + [['y', 'По годам'], ['m', 'По месяцам']].map(function (b) { return '<button type="button" data-m="' + b[0] + '" class="' + (ghMode === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div></div>' +
+        '<div class="row" style="gap:6px">' + (ghMode === 'm' ? '<select id="ghy">' + ['<option value="">Все годы</option>'].concat(h.years.slice().reverse().map(function (y) { return '<option value="' + y.y + '"' + (ghYear === y.y ? ' selected' : '') + '>' + y.y + ' год</option>'; })).join('') + '</select>' : '') +
+        '<div class="seg" id="ghm">' + [['y', 'По годам'], ['m', 'По месяцам']].map(function (b) { return '<button type="button" data-m="' + b[0] + '" class="' + (ghMode === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div></div></div>' +
+
         '<div class="tw" style="max-height:65vh;margin-top:10px"><table class="t"><thead><tr><th style="position:sticky;left:0;z-index:2">' + (ghMode === 'y' ? 'Год' : 'Месяц') + '</th><th>Всего, млн</th>' + G.map(function (g) { return '<th>' + g[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
         '<div class="note">Доля от отгрузок товаров (без доставки и услуг), под процентом — млн ₽. Своё = формовка + литьё. Формовка — формованные горшки, кассеты, кашпо; литьё — литьевые горшки, кассеты, кашпо и декоративка. Горшки, кассеты, декор — то же своё в разрезе товара. Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела (до апреля 2024 его в отгрузках не ставили — тогда по текущему владельцу клиента), без РВБ, Нике/Евростандарт и «Интернет Решений». Данные в мс — с 2023 года, полноценно с августа 2023.</div></div>';
+      var gy = box.querySelector('#ghy'); if (gy) gy.addEventListener('change', function () { ghYear = this.value; groupsHist(box, open); });
       box.querySelector('#ghm').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === ghMode) return; ghMode = m; groupsHist(box, open); });
     }).catch(function () { box.innerHTML = ''; });
   }
