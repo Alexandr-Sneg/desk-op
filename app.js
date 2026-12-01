@@ -1022,17 +1022,23 @@
       var opt = function (v, t) { return '<option value="' + v + '"' + (abcState.period === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
       var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев') + opt('all', 'Вся история') +
         '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год'); }).join('') + '</optgroup><optgroup label="Месяц">' + x.periods.months.map(function (m) { return opt(m, cap(ymName(m))); }).join('') + '</optgroup></select>' +
-        '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['form', 'Формовка'], ['cast', 'Литьё'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
         (STATIC ? '<a class="btn" style="margin-left:auto" href="' + botLink('upd_data') + '" target="_blank" rel="noopener">↻ Обновить из мс</a>' : '<button class="btn" type="button" id="arf" style="margin-left:auto">↻ Обновить из мс</button>') +
         '</div><div class="note" id="arfmsg" style="display:none"></div>' +
         '<div class="tiles" style="margin-top:12px">' + ['A', 'B', 'C'].map(function (k) { return '<div class="tile"><div class="k">Класс ' + k + ' — ' + { A: '80% выручки', B: 'следующие 15%', C: 'последние 5%' }[k] + '</div><div class="v">' + S[k].n + ' поз.</div><div class="s">' + mln(S[k].s, 1) + ' млн · ' + pct(S[k].s / tot) + '</div></div>'; }).join('') +
         '<div class="tile"><div class="k">Выручка за период</div><div class="v">' + mln(x.total, 1) + ' млн</div><div class="s">' + x.n + ' товаров' + (x.prevTotal ? ' · прошлый период ' + mln(x.prevTotal, 1) : '') + '</div></div></div>' +
         '<div class="note">' + esc(x.title) + '. Выручка — отгрузки отдела РФ (сумма разнесена по позициям): ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела, без РВБ, Нике/Евростандарт и «Интернет Решений» — как приход в «Выполнении». «Было» — класс в прошлом периоде (↑ поднялся, ↓ опустился, «новый»). Обновляется само вместе с данными из мс.' + (x.updated ? ' Данные на ' + esc(x.updated.slice(8, 10) + '.' + x.updated.slice(5, 7) + ' ' + x.updated.slice(11, 16)) + '.' : '') + '</div></div>';
       html += '<div id="abchist"></div>';
-      if (!abcState.grp) {
-        var bc = x.byCls, order = ['own_form', 'own_cast', 'own_decor', 'own_cass', 'order', 'sop'];
-        html += '<div class="card fold"><h3>Классы по группам товаров</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' +
-          order.filter(function (c) { return bc[c]; }).map(function (c) { var b = bc[c]; return '<tr' + (c === 'sop' || c === 'order' ? ' class="muted"' : '') + '><td class="l">' + esc(x.clsNames[c]) + '</td><td>' + b.A + '</td><td>' + b.B + '</td><td>' + b.C + '</td><td>' + mln(b.s, 1) + '</td><td>' + pct(b.s / tot) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      // своё производство — две секции: формовка и литьё, внутри — горшки, кассеты, кашпо, декоративка
+      if (!abcState.grp || abcState.grp === 'own' || abcState.grp === 'form' || abcState.grp === 'cast') {
+        var bc = x.byCls, bt = x.byTech || {}, subs = ['pots', 'cass', 'kashpo', 'decor'];
+        var tr = function (name, b, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="l">' + name + '</td><td>' + b.A + '</td><td>' + b.B + '</td><td>' + b.C + '</td><td>' + mln(b.s, 1) + '</td><td>' + pct(b.s / tot) + '</td></tr>'; };
+        var body = ['form', 'cast'].filter(function (t) { return bt[t]; }).map(function (t) {
+          return tr('<b>' + esc(x.techNames[t]) + '</b>', bt[t], 'grp2') + subs.filter(function (k) { return bt[t].sub[k]; }).map(function (k) { return tr('<span style="padding-left:14px">' + esc(x.subNames[k]) + '</span>', bt[t].sub[k]); }).join('');
+        }).join('');
+        if (!abcState.grp) body += ['order', 'sop'].filter(function (c) { return bc[c]; }).map(function (c) { return tr(esc(x.clsNames[c]), bc[c], 'muted'); }).join('');
+        html += '<div class="card' + (abcState.grp ? '' : ' fold') + '"><h3>' + (abcState.grp ? 'Формовка и литьё' : 'Классы по группам товаров') + '</h3><div class="tw"><table class="t"><thead><tr><th class="l">Группа</th><th>A</th><th>B</th><th>C</th><th>Выручка</th><th>Доля</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+          '<div class="note">Формовка — формованные горшки, кассеты, кашпо (FK/FB). Литьё — литьевые горшки, кассеты (в т.ч. INVITRO), кашпо (IK) и декоративная линейка. По папкам в мс. A/B/C — сколько позиций в классе.</div></div>';
       }
       if (x.lostA && x.lostA.length) html += '<div class="card fold"><h3>Были в A в прошлом периоде, а сейчас не продаются · ' + x.lostA.length + '</h3><div class="tw"><table class="t"><tbody>' + x.lostA.map(function (r) { return '<tr><td class="l"><b>' + esc(r.art) + '</b> ' + esc(r.name) + '</td><td>' + rub(r.sum) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
       html += '<div class="card"><div class="row" style="margin-bottom:8px"><input type="search" id="aq" placeholder="Артикул или название" value="' + esc(abcState.q) + '" style="flex:1;min-width:0"><div class="seg" id="acl">' + [['', 'Все'], ['A', 'A'], ['B', 'B'], ['C', 'C']].map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (abcState.cls === c[0] ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div></div><div id="alist"></div></div>';
@@ -1128,25 +1134,25 @@
     if (!box) return;
     api('/api/products-hist').then(function (h) {
       if (h.none) { box.innerHTML = ''; return; }
-      var G = [['own', 'Своё'], ['pots', 'Горшки'], ['own_cass', 'Кассеты'], ['own_decor', 'Декор'], ['sop', 'Сопутка'], ['order', 'Под заказ']];
+      var G = [['own', 'Своё'], ['form', 'Формовка'], ['cast', 'Литьё'], ['pots', 'Горшки'], ['own_cass', 'Кассеты'], ['own_decor', 'Декор'], ['sop', 'Сопутка'], ['order', 'Под заказ']];
       // неполный год в мс: есть месяцы меньше четверти самого большого (начало учёта)
       var allOf = function (t) { return ownShare(t, h.own).all; }, mByY = {};
       h.months.forEach(function (m) { (mByY[m.ym.slice(0, 4)] = mByY[m.ym.slice(0, 4)] || []).push(allOf(m.tot)); });
       var partial = function (y) { var v = mByY[y] || [], mx = Math.max.apply(null, v.concat(0)); return v.length < 12 || v.some(function (x) { return x < mx / 4; }); };
-      var val = function (t, k) { t = t || {}; return k === 'own' ? h.own.reduce(function (a, c) { return a + (t[c] || 0); }, 0) : k === 'pots' ? (t.own_form || 0) + (t.own_cast || 0) : (t[k] || 0); };
-      var row = function (name, sub, t) {
+      var val = function (t, k, tc) { t = t || {}; if (k === 'form' || k === 'cast') return (tc || {})[k] || 0; return k === 'own' ? h.own.reduce(function (a, c) { return a + (t[c] || 0); }, 0) : k === 'pots' ? (t.own_form || 0) + (t.own_cast || 0) : (t[k] || 0); };
+      var row = function (name, sub, t, tc) {
         var a = ownShare(t, h.own).all;
         return '<tr><td style="position:sticky;left:0;background:var(--surface);z-index:1">' + name + (sub ? '<div class="small muted">' + sub + '</div>' : '') + '</td><td><b>' + mln(a, 1) + '</b></td>' + G.map(function (g, i) {
-          var v = val(t, g[0]); return '<td' + (i ? '' : ' style="background:var(--accent-soft)"') + '><b' + (g[0] === 'sop' || g[0] === 'order' ? ' class="muted"' : '') + '>' + pct(a ? v / a : 0) + '</b><div class="small muted">' + mln(v, 1) + '</div></td>';
+          var v = val(t, g[0], tc); return '<td' + (i < 3 ? ' style="background:var(--accent-soft)"' : '') + '><b' + (g[0] === 'sop' || g[0] === 'order' ? ' class="muted"' : '') + '>' + pct(a ? v / a : 0) + '</b><div class="small muted">' + mln(v, 1) + '</div></td>';
         }).join('') + '</tr>';
       };
       var body = ghMode === 'y'
-        ? h.years.slice().reverse().map(function (y) { var part = y.to === h.cur ? 'январь — ' + MONTHS[+y.to.slice(5) - 1].toLowerCase() : partial(y.y) ? 'неполный в мс' : ''; return row('<b>' + y.y + '</b>', part, y.tot); }).join('')
-        : h.months.slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot); }).join('');
+        ? h.years.slice().reverse().map(function (y) { var part = y.to === h.cur ? 'январь — ' + MONTHS[+y.to.slice(5) - 1].toLowerCase() : partial(y.y) ? 'неполный в мс' : ''; return row('<b>' + y.y + '</b>', part, y.tot, y.tech); }).join('')
+        : h.months.slice().reverse().map(function (m) { return row(cap(MONTHS[+m.ym.slice(5) - 1].slice(0, 3)) + ' ' + m.ym.slice(0, 4), m.ym === h.cur ? 'идёт' : '', m.tot, m.tech); }).join('');
       box.innerHTML = '<div class="card' + (open ? '' : ' fold') + '"><div class="row" style="justify-content:space-between"><h3 style="margin:0">' + (open ? 'Сколько продаём: своё производство, сопутка, под заказ' : 'Отгрузки ОП РФ: доли своего производства и сопутки') + '</h3>' +
         '<div class="seg" id="ghm">' + [['y', 'По годам'], ['m', 'По месяцам']].map(function (b) { return '<button type="button" data-m="' + b[0] + '" class="' + (ghMode === b[0] ? 'on' : '') + '">' + b[1] + '</button>'; }).join('') + '</div></div>' +
         '<div class="tw" style="max-height:65vh;margin-top:10px"><table class="t"><thead><tr><th style="position:sticky;left:0;z-index:2">' + (ghMode === 'y' ? 'Год' : 'Месяц') + '</th><th>Всего, млн</th>' + G.map(function (g) { return '<th>' + g[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-        '<div class="note">Доля от отгрузок товаров (без доставки и услуг), под процентом — млн ₽. Своё = горшки (формовка + литьё) + кассеты + декоративка (кашпо). Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела (до апреля 2024 его в отгрузках не ставили — тогда по текущему владельцу клиента), без РВБ, Нике/Евростандарт и «Интернет Решений». Данные в мс — с 2023 года, полноценно с августа 2023.</div></div>';
+        '<div class="note">Доля от отгрузок товаров (без доставки и услуг), под процентом — млн ₽. Своё = формовка + литьё. Формовка — формованные горшки, кассеты, кашпо; литьё — литьевые горшки, кассеты, кашпо и декоративка. Горшки, кассеты, декор — то же своё в разрезе товара. Отдел РФ — ООО «АМИНАТРЕЙД», «Менеджер ОП» из отдела (до апреля 2024 его в отгрузках не ставили — тогда по текущему владельцу клиента), без РВБ, Нике/Евростандарт и «Интернет Решений». Данные в мс — с 2023 года, полноценно с августа 2023.</div></div>';
       box.querySelector('#ghm').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (!m || m === ghMode) return; ghMode = m; groupsHist(box, open); });
     }).catch(function () { box.innerHTML = ''; });
   }
