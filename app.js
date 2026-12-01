@@ -1,4 +1,5 @@
-/* Рабочий стол ОП РФ. Без фреймворков; совместимо со старым Safari (без ?. ?? replaceChildren Array.at). */
+/* Рабочий стол ОП РФ. ФАЙЛ app.js СОБИРАЕТСЯ из web/src/*.js (node web/build-app.js) — правьте части там, не app.js.
+   Без фреймворков; совместимо со старым Safari (без ?. ?? replaceChildren Array.at). */
 (function () {
   'use strict';
   var main = document.getElementById('main'), navEl = document.getElementById('nav');
@@ -561,8 +562,8 @@
 
   // ---------- кнопки обновлений (на компе — сразу, на телефоне — через бота) ----------
   // работающие менеджеры — из team.json (состав отдела правится в «Системе»), заполняется при старте; порядок = номера в ссылках бота
-  var MGRS = [], TEAM = [];
-  function setTeam(t) { TEAM = t || []; MGRS = TEAM.filter(function (m) { return m.active; }).map(function (m) { return m.short; }); }
+  var MGRS = [], TEAM = [], TEAM_TG = {}, TEAM_BOT = '';
+  function setTeam(t, tg, bot) { TEAM = t || []; TEAM_TG = tg || {}; TEAM_BOT = bot || ''; MGRS = TEAM.filter(function (m) { return m.active; }).map(function (m) { return m.short; }); }
   function botLink(cmd) { return BOT + '?start=' + cmd; }
   var JOB_TITLES = { data: 'Данные из мс', bot: 'Отчёты бота', prices: 'Прайсы по МС', comp: 'Конкурентный анализ', grad: 'Градация клиентов', pages: 'Копия для телефона' };
   function jobLine(j) {
@@ -929,26 +930,59 @@
   function messagesWidget(w) {
     w.innerHTML = '<div class="loading">Загружаю…</div>';
     api('/api/messages').then(function (x) {
-      var h = '';
-      if (STATIC) h += '<div class="card"><b>Написать с телефона</b><div class="note" style="margin-top:4px">В чате с ботом @ms_alex_bot отправьте: <b>Фамилия: текст</b> — например «Удальцова: перезвони Агроцентру сегодня». Бот перешлёт менеджеру, ответ придёт вам.</div><a class="btn" href="' + BOT + '" target="_blank" rel="noopener">Открыть бота</a></div>';
-      else h += '<div class="card"><h3 style="margin-top:0">Написать менеджерам</h3><textarea id="mtext" rows="4" style="width:100%;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text)" placeholder="Текст сообщения (придёт от бота @ms_alex_bot)"></textarea>' +
-        '<div class="row" style="margin-top:8px"><span class="small">Приложить урок с тестом:</span><select id="mles"><option value="">— без урока —</option>' + x.lessons.map(function (l) { return '<option value="' + l.id + '">' + l.id.replace('_', '.') + ' ' + esc(l.title) + '</option>'; }).join('') + '</select></div>' +
-        '<div class="row" style="margin-top:8px">' + x.managers.map(function (m) { return '<label class="small" style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px' + (m.connected ? '' : ';opacity:.5') + '"><input type="checkbox" class="mm" value="' + esc(m.key) + '"' + (m.connected ? '' : ' disabled') + '> ' + esc(m.key) + '</label>'; }).join('') +
-        '<button class="btn" type="button" id="mall" style="min-height:32px;padding:4px 10px">все</button></div>' +
-        '<div class="row" style="margin-top:10px"><button class="btn pri" type="button" id="msend">✉ Отправить</button></div><div class="note" id="mmsg">Серым — не подключены к боту: личная ссылка в «Обучение» → «Подключение менеджеров». Ответы менеджеров приходят вам в Telegram и сюда.</div></div>';
+      var h = '', ZN2 = { 'Ц': 'Центр', 'Ю': 'Юг', 'С': 'Север' }, DOW = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], REP = { '': 'один раз', d: 'каждый день', wd: 'по будням', w: 'каждую неделю' };
+      var nc = x.managers.filter(function (m) { return m.connected; }).length, dg = x.digest || { on: false, time: '09:00', days: [1, 2, 3, 4, 5] };
+      var conn = '<div class="note" style="margin-top:0">Подключены к боту: <b>' + nc + ' из ' + x.managers.length + '</b>' + (nc < x.managers.length ? ' — серым те, кто ещё нет. Как подключить: впишите телефон в «Система» → «Состав отдела» и отправьте менеджеру ссылку <b>' + esc(x.bot || '') + '</b>: он нажмёт «Старт» и «Поделиться номером».' : '') + '</div>';
+      if (STATIC) h += '<div class="card"><b>Написать с телефона</b><div class="note" style="margin-top:4px">В чате с ботом @ms_alex_bot отправьте: <b>Фамилия: текст</b> — например «Удальцова: перезвони Агроцентру сегодня». Бот перешлёт менеджеру, ответ придёт вам. Рассылки по расписанию и автосводка настраиваются на компе.</div><a class="btn" href="' + BOT + '" target="_blank" rel="noopener">Открыть бота</a></div>';
+      else {
+        h += '<div class="card"><h3 style="margin-top:0">Написать менеджерам</h3>' + conn + '<textarea id="mtext" rows="4" style="width:100%;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text)" placeholder="Текст сообщения (придёт от бота @ms_alex_bot)"></textarea>' +
+          '<div class="row" style="margin-top:8px"><span class="small">Приложить урок с тестом:</span><select id="mles"><option value="">— без урока —</option>' + x.lessons.map(function (l) { return '<option value="' + l.id + '">' + l.id.replace('_', '.') + ' ' + esc(l.title) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="row" style="margin-top:8px">' + x.managers.map(function (m) { return '<label class="small" style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px' + (m.connected ? '' : ';opacity:.5') + '"><input type="checkbox" class="mm" data-z="' + esc(m.zone || '') + '" value="' + esc(m.key) + '"' + (m.connected ? '' : ' disabled') + '> ' + esc(m.key) + '</label>'; }).join('') + '</div>' +
+          '<div class="row" style="margin-top:6px;gap:6px"><span class="small">Выбрать:</span>' + [['', 'всех'], ['Ц', 'Центр'], ['Ю', 'Юг'], ['С', 'Север'], ['-', 'снять']].map(function (b) { return '<button class="btn" type="button" data-pick="' + b[0] + '" style="min-height:32px;padding:4px 10px">' + b[1] + '</button>'; }).join('') + '</div>' +
+          '<div class="row" style="margin-top:10px;gap:10px;align-items:flex-end;flex-wrap:wrap"><label class="small">Когда<br><select id="mwhen"><option value="now">сейчас</option><option value="at">в дату и время</option></select></label>' +
+          '<label class="small" id="matw" style="display:none">Дата и время<br><input type="datetime-local" id="mat"></label>' +
+          '<label class="small" id="mrepw" style="display:none">Повторять<br><select id="mrep">' + Object.keys(REP).map(function (k) { return '<option value="' + k + '">' + REP[k] + '</option>'; }).join('') + '</select></label>' +
+          '<button class="btn pri" type="button" id="msend">✉ Отправить</button></div><div class="note" id="mmsg">Ответы менеджеров приходят вам в Telegram и сюда.</div></div>';
+      }
+      // запланированные
+      h += '<div class="card"><h3 style="margin-top:0">Запланированные рассылки · ' + (x.scheduled || []).length + '</h3>' + ((x.scheduled || []).length ? x.scheduled.map(function (s) {
+        return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="small"><b>' + esc(s.at) + '</b> · ' + esc(REP[s.repeat || ''] || '') + ' → ' + esc(s.mgrs.join(', ')) + '</span>' + (s.lesson ? ' <span class="st idle">урок ' + s.lesson.replace('_', '.') + '</span>' : '') +
+          (STATIC ? '' : ' <button class="btn" type="button" data-unsch="' + esc(s.id) + '" style="min-height:28px;padding:2px 8px">отменить</button>') + '<div style="white-space:pre-wrap">' + esc(s.text) + '</div></div>';
+      }).join('') : '<div class="muted">Нет.</div>') + '</div>';
+      // автосводка
+      h += '<div class="card"><h3 style="margin-top:0">Автосводка менеджерам ' + (dg.on ? '<span class="st good">включена</span>' : '<span class="st idle">выключена</span>') + '</h3><div class="note" style="margin-top:0">Каждому подключённому менеджеру в Telegram — его цифры: приход за месяц и доля в регионе, % плана региона, ожидаемые оплаты, дебиторка, засыпающие клиенты без задач, задачи в мс.' + (dg.last ? ' Последняя рассылка: ' + esc(dg.last) + '.' : '') + '</div>' +
+        (STATIC ? '<div class="small">Время: ' + esc(dg.time) + ', дни: ' + dg.days.map(function (d) { return DOW[d]; }).join(' ') + '</div>' :
+          '<div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:8px"><label class="small"><input type="checkbox" id="dgon"' + (dg.on ? ' checked' : '') + '> включить</label><label class="small">Время<br><input type="time" id="dgtime" value="' + esc(dg.time) + '"></label>' +
+          '<span class="small">Дни: ' + [1, 2, 3, 4, 5, 6, 0].map(function (d) { return '<label style="margin-right:6px"><input type="checkbox" class="dgd" value="' + d + '"' + (dg.days.indexOf(d) >= 0 ? ' checked' : '') + '> ' + DOW[d] + '</label>'; }).join('') + '</span>' +
+          '<button class="btn pri" type="button" id="dgsave">Сохранить</button></div>' +
+          '<div class="row" style="margin-top:10px;gap:8px;align-items:center"><select id="dgm">' + x.managers.map(function (m) { return '<option value="' + esc(m.key) + '">' + esc(m.key) + '</option>'; }).join('') + '</select><button class="btn" type="button" id="dgprev">👁 Пример</button><button class="btn" type="button" id="dgsend">📤 Отправить всем сейчас</button></div>' +
+          '<div class="note" id="dgmsg"></div><pre id="dgout" style="white-space:pre-wrap;font:inherit;display:none;background:var(--surface-2);padding:10px;border-radius:8px"></pre>') + '</div>';
       h += '<div class="card"><h3 style="margin-top:0">Ответы менеджеров · ' + x.inbox.length + '</h3>' + (x.inbox.length ? x.inbox.map(function (i) { return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>' + esc(i.mgr) + '</b> <span class="small muted">' + esc(i.at) + '</span><div style="white-space:pre-wrap">' + esc(i.text) + '</div></div>'; }).join('') : '<div class="muted">Пока нет.</div>') + '</div>';
       h += '<div class="card fold"><h3>Отправленные · ' + x.messages.length + '</h3>' + x.messages.map(function (m) { return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="small muted">' + esc(m.at) + ' → ' + esc(m.to.join(', ')) + '</span>' + (m.lesson ? ' <span class="st idle">урок ' + m.lesson.replace('_', '.') + '</span>' : '') + '<div style="white-space:pre-wrap">' + esc(m.text) + '</div></div>'; }).join('') + '</div>';
       w.innerHTML = h;
       if (STATIC) return;
-      w.querySelector('#mall').addEventListener('click', function () { var cs = w.querySelectorAll('.mm:not([disabled])'); for (var i = 0; i < cs.length; i++) cs[i].checked = true; });
-      w.querySelector('#msend').addEventListener('click', function () {
+      var $ = function (s) { return w.querySelector(s); };
+      $('#mwhen').onchange = function () { var at = this.value === 'at'; $('#matw').style.display = $('#mrepw').style.display = at ? '' : 'none'; $('#msend').textContent = at ? '⏰ Запланировать' : '✉ Отправить'; };
+      w.onclick = function (e) {
+        var t = e.target.closest ? e.target.closest('button') : null; if (!t) return;
+        if (t.hasAttribute('data-pick')) { var z = t.getAttribute('data-pick'), cs = w.querySelectorAll('.mm:not([disabled])'); for (var i = 0; i < cs.length; i++) cs[i].checked = z === '-' ? false : (!z || cs[i].getAttribute('data-z') === z); return; }
+        if (t.hasAttribute('data-unsch')) { if (confirm('Отменить эту рассылку?')) api('/api/messages/unschedule', { json: { id: t.getAttribute('data-unsch') }, soft: true }).then(function () { messagesWidget(w); }); }
+      };
+      $('#msend').addEventListener('click', function () {
         var ms = [], cs = w.querySelectorAll('.mm:checked'); for (var i = 0; i < cs.length; i++) ms.push(cs[i].value);
-        var text = w.querySelector('#mtext').value, les = w.querySelector('#mles').value, msg = w.querySelector('#mmsg'), btn = this;
+        var text = $('#mtext').value, les = $('#mles').value, msg = $('#mmsg'), btn = this, later = $('#mwhen').value === 'at', at = $('#mat').value;
         if (!ms.length) { msg.className = 'note err'; msg.textContent = 'Отметьте получателей.'; return; }
         if (!text.trim() && !les) { msg.className = 'note err'; msg.textContent = 'Напишите текст или приложите урок.'; return; }
-        btn.disabled = true; msg.className = 'note'; msg.textContent = '⏳ Отправляю…';
-        api('/api/messages/send', { json: { mgrs: ms, text: text, lesson: les }, soft: true }).then(function (r) { btn.disabled = false; msg.className = 'note ' + (r.ok ? '' : 'err'); msg.textContent = r.msg; if (r.ok) setTimeout(function () { messagesWidget(w); }, 1500); });
+        if (later && !at) { msg.className = 'note err'; msg.textContent = 'Выберите дату и время.'; return; }
+        btn.disabled = true; msg.className = 'note'; msg.textContent = '⏳ ' + (later ? 'Планирую…' : 'Отправляю…');
+        api('/api/messages/send', { json: { mgrs: ms, text: text, lesson: les, at: later ? at : '', repeat: later ? $('#mrep').value : '' }, soft: true }).then(function (r) { btn.disabled = false; msg.className = 'note ' + (r.ok ? '' : 'err'); msg.textContent = r.msg; if (r.ok) setTimeout(function () { messagesWidget(w); }, 1500); });
       });
+      $('#dgsave').onclick = function () {
+        var ds = [], cs = w.querySelectorAll('.dgd:checked'); for (var i = 0; i < cs.length; i++) ds.push(+cs[i].value);
+        api('/api/digest/settings', { json: { on: $('#dgon').checked, time: $('#dgtime').value, days: ds }, soft: true }).then(function (r) { if (!r.ok) { $('#dgmsg').className = 'note err'; $('#dgmsg').textContent = r.msg; return; } messagesWidget(w); });
+      };
+      $('#dgprev').onclick = function () { api('/api/digest/preview?mgr=' + encodeURIComponent($('#dgm').value)).then(function (r) { var o = $('#dgout'); o.style.display = ''; o.innerHTML = r.ok ? r.text.replace(/<(?!\/?(b|i)>)/g, '&lt;') : esc(r.msg || 'нет данных'); }); };
+      $('#dgsend').onclick = function () { if (!confirm('Отправить сводку всем подключённым менеджерам сейчас?')) return; var m = $('#dgmsg'); m.className = 'note'; m.textContent = '⏳ Отправляю…'; api('/api/digest/send', { json: {}, soft: true }).then(function (r) { m.className = 'note ' + (r.ok ? '' : 'err'); m.textContent = r.msg; }); };
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
 
@@ -982,14 +1016,14 @@
 
   // ---------- состав отдела (team.json): фамилия как в мс, имя, регион, топ, работает — правит РОП сам ----------
   function teamCard(box) {
-    var rows = TEAM.map(function (m) { return { short: m.short, first: m.first || '', zone: m.zone, top: !!m.top, active: !!m.active, left: m.left || '' }; });
+    var rows = TEAM.map(function (m) { return { short: m.short, first: m.first || '', phone: m.phone || '', zone: m.zone, top: !!m.top, active: !!m.active, left: m.left || '' }; });
     var draw = function () {
       var zsel = function (i, z) { return '<select data-f="zone" data-i="' + i + '"><option value="">—</option>' + [['Ц', 'Центр'], ['Ю', 'Юг'], ['С', 'Север']].map(function (x) { return '<option value="' + x[0] + '"' + (z === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'; };
-      box.innerHTML = '<h3 style="margin-top:0">Состав отдела</h3><div class="note" style="margin-top:0">Один список для всего: приложение, бот, градация клиентов, анализ базы, факт Десанта. Фамилия — как в мс (по ней находятся заказы и клиенты). Ушедший менеджер: снимите «работает» — его клиенты останутся в регионе, а в списках и кнопках его не будет; базу передайте в «Клиентской базе» → «Передать базу».</div>' +
-        '<div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th class="l">Фамилия</th><th class="l">Имя</th><th>Регион</th><th>Топ</th><th>Работает</th></tr></thead><tbody>' +
+      box.innerHTML = '<h3 style="margin-top:0">Состав отдела</h3><div class="note" style="margin-top:0">Один список для всего: приложение, бот, градация клиентов, анализ базы, факт Десанта. Фамилия — как в мс (по ней находятся заказы и клиенты). Ушедший менеджер: снимите «работает» — его клиенты останутся в регионе, а в списках и кнопках его не будет; базу передайте в «Клиентской базе» → «Передать базу». <b>Телефон</b> — для подключения к боту: отправьте менеджеру ссылку <b>' + esc(TEAM_BOT) + '</b>, он нажмёт «Старт» и «Поделиться номером» — бот узнает его по телефону, и дальше ему можно писать из «Сообщений».</div>' +
+        '<div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th class="l">Фамилия</th><th class="l">Имя</th><th class="l">Телефон</th><th>Регион</th><th>Топ</th><th>Работает</th><th>Бот</th></tr></thead><tbody>' +
         rows.map(function (m, i) {
-          return '<tr' + (m.active ? '' : ' style="opacity:.6"') + '><td class="l"><input data-f="short" data-i="' + i + '" value="' + esc(m.short) + '" style="width:130px"></td><td class="l"><input data-f="first" data-i="' + i + '" value="' + esc(m.first) + '" style="width:100px"></td><td>' + zsel(i, m.zone) + '</td>' +
-            '<td><input type="checkbox" data-f="top" data-i="' + i + '"' + (m.top ? ' checked' : '') + '></td><td><input type="checkbox" data-f="active" data-i="' + i + '"' + (m.active ? ' checked' : '') + '>' + (!m.active && m.left ? '<div class="small muted">ушёл ' + esc(m.left) + '</div>' : '') + '</td></tr>';
+          return '<tr' + (m.active ? '' : ' style="opacity:.6"') + '><td class="l"><input data-f="short" data-i="' + i + '" value="' + esc(m.short) + '" style="width:130px"></td><td class="l"><input data-f="first" data-i="' + i + '" value="' + esc(m.first) + '" style="width:100px"></td><td class="l"><input data-f="phone" data-i="' + i + '" type="tel" placeholder="+7…" value="' + esc(m.phone) + '" style="width:140px"></td><td>' + zsel(i, m.zone) + '</td>' +
+            '<td><input type="checkbox" data-f="top" data-i="' + i + '"' + (m.top ? ' checked' : '') + '></td><td><input type="checkbox" data-f="active" data-i="' + i + '"' + (m.active ? ' checked' : '') + '>' + (!m.active && m.left ? '<div class="small muted">ушёл ' + esc(m.left) + '</div>' : '') + '</td><td class="small">' + (TEAM_TG[m.short] ? '<span class="pos" title="' + esc(TEAM_TG[m.short].tgName) + '">✓ подключён</span>' : (m.active ? '<span class="muted">нет</span>' : '')) + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="tadd">+ Менеджер</button><button class="btn pri" type="button" id="tsave">Сохранить состав</button></div><div class="note" id="tmsg"></div>';
       box.querySelector('#tadd').onclick = function () { rows.push({ short: '', first: '', zone: '', top: false, active: true }); draw(); };
@@ -997,7 +1031,7 @@
         var m = box.querySelector('#tmsg'); m.className = 'note'; m.textContent = '⏳ Сохраняю…';
         api('/api/team/save', { json: { managers: rows }, soft: true }).then(function (r) {
           m.className = 'note ' + (r.ok ? '' : 'err'); m.textContent = r.msg;
-          if (r.ok) api('/api/team').then(function (t) { setTeam(t.managers); rows = TEAM.map(function (x) { return { short: x.short, first: x.first || '', zone: x.zone, top: !!x.top, active: !!x.active, left: x.left || '' }; }); var keep = m.textContent; draw(); box.querySelector('#tmsg').textContent = keep; });
+          if (r.ok) api('/api/team').then(function (t) { setTeam(t.managers, t.tg, t.bot); rows = TEAM.map(function (x) { return { short: x.short, first: x.first || '', phone: x.phone || '', zone: x.zone, top: !!x.top, active: !!x.active, left: x.left || '' }; }); var keep = m.textContent; draw(); box.querySelector('#tmsg').textContent = keep; });
         });
       };
     };
@@ -1620,7 +1654,7 @@
   // старт: счётчик правок для бейджа
   function start() {
     api('/api/actions').then(function (a) { pendingCount = a.filter(function (x) { return x.status === 'pending' || x.status === 'error'; }).length; drawNav((location.hash || '#home').slice(1).split('/')[0]); }).catch(function () {});
-    api('/api/team').then(function (t) { setTeam(t.managers); }).catch(function () {}).then(route);
+    api('/api/team').then(function (t) { setTeam(t.managers, t.tg, t.bot); }).catch(function () {}).then(route);
   }
   if (STATIC) unlock().then(start).catch(function (e) { if (e && e.message !== 'old') fail(e); });
   else start();
