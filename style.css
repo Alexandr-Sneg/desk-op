@@ -40,6 +40,15 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 .nav .wrap::-webkit-scrollbar { display: none; }
 .nav a { white-space: nowrap; padding: 11px 12px 10px; color: var(--text-2); border-bottom: 2px solid transparent; font-size: 14px; }
 .nav a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* группы разделов (сверху) и разделы группы (подвкладки) */
+.nav .wrap { justify-content: space-between; }
+.nav a { flex: 1 0 auto; text-align: center; }
+.subnav { background: var(--bg); border-bottom: 1px solid var(--line); }
+.subnav .wrap { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-top: 8px; padding-bottom: 8px; scrollbar-width: none; }
+.subnav .wrap::-webkit-scrollbar { display: none; }
+.subnav a { white-space: nowrap; padding: 6px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: 14px; }
+.subnav a.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.menugrid .mgh { grid-column: 1 / -1; font-size: 12px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin-top: 8px; }
 .nav .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 
 main { padding-top: 16px; }
