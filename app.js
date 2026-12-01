@@ -1430,7 +1430,24 @@
     api('/api/plans').then(function (j) {
       var keys = Object.keys(j.months).sort();
       var pOf = function (k) { var m = j.months[k]; return m.plan || m.plan2 || m.plan1; };
-      var html = '<div class="card"><h3>План прихода денег, ю</h3>' +
+      // средний приход в месяц за последние 24 закрытых месяца (текущий не берём) + по каждому из двух годов
+      var html = '', d0 = new Date(), curYm = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0');
+      var fk = Object.keys(j.fact || {}).filter(function (k) { return k < curYm; }).sort().slice(-24);
+      if (fk.length) {
+        var avgOf = function (ks) { var s = { 'Ц': 0, 'Ю': 0, 'С': 0, 'Отдел': 0 }; ks.forEach(function (k) { for (var z in s) s[z] += j.fact[k][z] || 0; }); for (var z in s) s[z] /= ks.length; return s; };
+        var ymS = function (k) { return MONTHS[+k.slice(5) - 1].slice(0, 3) + ' ' + k.slice(0, 4); };
+        var A = avgOf(fk), lo = fk[0], hi = fk[0];
+        fk.forEach(function (k) { if (j.fact[k]['Отдел'] < j.fact[lo]['Отдел']) lo = k; if (j.fact[k]['Отдел'] > j.fact[hi]['Отдел']) hi = k; });
+        var yrs = fk.length === 24 ? [fk.slice(0, 12), fk.slice(12)] : [];
+        html += '<div class="card"><h3>Средний приход денег в месяц, ю</h3><div class="note" style="margin-top:0">За ' + fk.length + ' закрытых мес.: ' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
+          '<div class="tiles" style="margin-top:10px">' + [['Отдел', 'Отдел'], ['Ц', 'Центр'], ['Ю', 'Юг'], ['С', 'Север']].map(function (x) { return '<div class="tile"><div class="k">' + x[1] + '</div><div class="v">' + num(A[x[0]], 1) + '</div></div>'; }).join('') + '</div>' +
+          (yrs.length ? '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Период</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th></tr></thead><tbody>' +
+            yrs.map(function (ks) { var a = avgOf(ks); return '<tr><td>' + ymS(ks[0]) + ' — ' + ymS(ks[11]) + '</td><td>' + num(a['Ц'], 1) + '</td><td>' + num(a['Ю'], 1) + '</td><td>' + num(a['С'], 1) + '</td><td><b>' + num(a['Отдел'], 1) + '</b></td></tr>'; }).join('') +
+            '<tr class="tot"><td>Оба года</td><td>' + num(A['Ц'], 1) + '</td><td>' + num(A['Ю'], 1) + '</td><td>' + num(A['С'], 1) + '</td><td>' + num(A['Отдел'], 1) + '</td></tr></tbody></table></div>' +
+            '<div class="note">Второй год к первому: <b>' + (function (d) { return (d > 0 ? '+' : '') + pct(d); })(avgOf(yrs[1])['Отдел'] / avgOf(yrs[0])['Отдел'] - 1) + '</b>.' : '<div class="note">') +
+          ' Слабее всего — ' + ymS(lo) + ' (' + num(j.fact[lo]['Отдел'], 1) + '), сильнее — ' + ymS(hi) + ' (' + num(j.fact[hi]['Отдел'], 1) + '). Отдел больше суммы регионов на клиентов без региона.</div></div>';
+      }
+      html += '<div class="card"><h3>План прихода денег, ю</h3>' +
         '<div class="note" style="margin-top:0">Две части плана, обе +10% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
         '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Сумма регионов</th><th>Отдел</th></tr></thead><tbody>';
       var year = '', T = {};
