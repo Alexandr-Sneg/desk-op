@@ -83,6 +83,7 @@
     if (p === '/api/actions') return Promise.resolve(D.actions);
     if (p === '/api/grading') return Promise.resolve(D.grading);
     if (p === '/api/plans') return Promise.resolve(D.plans);
+    if (p === '/api/team') return Promise.resolve({ managers: D.team || [] });
     if (p === '/api/money') return D.moneyBlob ? blobJson(D.moneyBlob) : Promise.resolve({ none: true });
     var one = { '/api/forecast': 'forecastBlob', '/api/debts': 'debtsBlob', '/api/sleeping': 'sleepingBlob' }[p];
     if (one) return D[one] ? blobJson(D[one]) : Promise.resolve({ none: true });
@@ -559,7 +560,9 @@
   }
 
   // ---------- кнопки обновлений (на компе — сразу, на телефоне — через бота) ----------
-  var MGRS = ['Пронткилевич', 'Станевская', 'Удальцова', 'Дворин', 'Кузьмич', 'Гоголюк', 'Филимонова', 'Прохорович'];
+  // работающие менеджеры — из team.json (состав отдела правится в «Системе»), заполняется при старте; порядок = номера в ссылках бота
+  var MGRS = [], TEAM = [];
+  function setTeam(t) { TEAM = t || []; MGRS = TEAM.filter(function (m) { return m.active; }).map(function (m) { return m.short; }); }
   function botLink(cmd) { return BOT + '?start=' + cmd; }
   var JOB_TITLES = { data: 'Данные из мс', bot: 'Отчёты бота', prices: 'Прайсы по МС', comp: 'Конкурентный анализ', grad: 'Градация клиентов', pages: 'Копия для телефона' };
   function jobLine(j) {
@@ -960,9 +963,11 @@
         '<div class="row" style="margin-top:10px"><button class="btn" data-run="watchdog" type="button">🩺 Проверить сейчас</button><button class="btn" data-run="bot" type="button">↻ Перезапустить бота</button><button class="btn" data-run="server" type="button">↻ Перезапустить сервер</button></div><div class="note" id="smsg2">Всё работает само: сервер и бот запускаются при входе в Windows, данные из мс — каждые 2 часа, градация и прайсы — 1-го числа, копия для телефона — после каждого обновления. Сторож сам перезапускает упавшее и пишет в Telegram.</div></div>';
       h += '<div class="card fold"><h3>Задания Планировщика</h3><div class="tw"><table class="t"><thead><tr><th class="l">Задание</th><th>Состояние</th><th>Следующий</th><th>Прошлый</th><th>Код</th></tr></thead><tbody>' +
         x.tasks.map(function (t) { var ok = [0, 267009, 267011].indexOf(+t.code) >= 0; return '<tr><td class="l">' + esc(t.name) + '</td><td>' + esc(t.state === 'Running' ? 'работает' : t.state === 'Ready' ? 'ждёт' : t.state) + '</td><td>' + esc(t.next) + '</td><td>' + esc(t.last) + '</td><td class="' + (ok ? '' : 'neg') + '">' + esc(t.code) + '</td></tr>'; }).join('') + '</tbody></table></div><div class="note">Код 0 / 267009 / 267011 — норма (выполнено / работает / ещё не запускалось).</div></div>';
+      h += '<div class="card" id="teamcard"></div>';
       h += '<div class="card fold"><h3>Сменить пароль</h3><label class="small">Текущий пароль</label><input type="password" id="pold" style="width:100%"><label class="small" style="margin-top:8px;display:block">Новый пароль (не короче 10 символов)</label><input type="password" id="pnew" style="width:100%"><div class="row" style="margin-top:10px"><button class="btn pri" type="button" id="pgo">Сменить</button></div><div class="note" id="pmsg2"></div></div>';
       h += '<div class="card fold"><h3>Журналы</h3>' + ['server', 'bot', 'pages', 'errors'].map(function (k) { return '<b class="small">' + { server: 'Сервер', bot: 'Бот', pages: 'Копия для телефона', errors: 'Ошибки сервера' }[k] + '</b><pre style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto;background:var(--surface-2);padding:8px;border-radius:8px">' + esc((x.logs[k] || []).join('\n') || '—') + '</pre>'; }).join('') + '</div>';
       w.innerHTML = h;
+      teamCard(w.querySelector('#teamcard'));
       w.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button[data-run]') : null; if (!b) return;
         var what = b.getAttribute('data-run'); if (what === 'server' && !window.confirm('Перезапустить сервер? Страница будет недоступна ~15 секунд.')) return;
@@ -973,6 +978,35 @@
         api('/api/system/password', { json: { old: w.querySelector('#pold').value, new: w.querySelector('#pnew').value }, soft: true }).then(function (r) { m.className = 'note ' + (r.ok ? '' : 'err'); m.textContent = r.msg; if (r.ok) setTimeout(function () { location.href = '/login'; }, 2500); });
       });
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+
+  // ---------- состав отдела (team.json): фамилия как в мс, имя, регион, топ, работает — правит РОП сам ----------
+  function teamCard(box) {
+    var rows = TEAM.map(function (m) { return { short: m.short, first: m.first || '', zone: m.zone, top: !!m.top, active: !!m.active, left: m.left || '' }; });
+    var draw = function () {
+      var zsel = function (i, z) { return '<select data-f="zone" data-i="' + i + '"><option value="">—</option>' + [['Ц', 'Центр'], ['Ю', 'Юг'], ['С', 'Север']].map(function (x) { return '<option value="' + x[0] + '"' + (z === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'; };
+      box.innerHTML = '<h3 style="margin-top:0">Состав отдела</h3><div class="note" style="margin-top:0">Один список для всего: приложение, бот, градация клиентов, анализ базы, факт Десанта. Фамилия — как в мс (по ней находятся заказы и клиенты). Ушедший менеджер: снимите «работает» — его клиенты останутся в регионе, а в списках и кнопках его не будет; базу передайте в «Клиентской базе» → «Передать базу».</div>' +
+        '<div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th class="l">Фамилия</th><th class="l">Имя</th><th>Регион</th><th>Топ</th><th>Работает</th></tr></thead><tbody>' +
+        rows.map(function (m, i) {
+          return '<tr' + (m.active ? '' : ' style="opacity:.6"') + '><td class="l"><input data-f="short" data-i="' + i + '" value="' + esc(m.short) + '" style="width:130px"></td><td class="l"><input data-f="first" data-i="' + i + '" value="' + esc(m.first) + '" style="width:100px"></td><td>' + zsel(i, m.zone) + '</td>' +
+            '<td><input type="checkbox" data-f="top" data-i="' + i + '"' + (m.top ? ' checked' : '') + '></td><td><input type="checkbox" data-f="active" data-i="' + i + '"' + (m.active ? ' checked' : '') + '>' + (!m.active && m.left ? '<div class="small muted">ушёл ' + esc(m.left) + '</div>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="tadd">+ Менеджер</button><button class="btn pri" type="button" id="tsave">Сохранить состав</button></div><div class="note" id="tmsg"></div>';
+      box.querySelector('#tadd').onclick = function () { rows.push({ short: '', first: '', zone: '', top: false, active: true }); draw(); };
+      box.querySelector('#tsave').onclick = function () {
+        var m = box.querySelector('#tmsg'); m.className = 'note'; m.textContent = '⏳ Сохраняю…';
+        api('/api/team/save', { json: { managers: rows }, soft: true }).then(function (r) {
+          m.className = 'note ' + (r.ok ? '' : 'err'); m.textContent = r.msg;
+          if (r.ok) api('/api/team').then(function (t) { setTeam(t.managers); rows = TEAM.map(function (x) { return { short: x.short, first: x.first || '', zone: x.zone, top: !!x.top, active: !!x.active, left: x.left || '' }; }); var keep = m.textContent; draw(); box.querySelector('#tmsg').textContent = keep; });
+        });
+      };
+    };
+    box.oninput = box.onchange = function (e) {
+      var t = e.target, i = t.getAttribute && t.getAttribute('data-i'); if (i == null) return;
+      var k = t.getAttribute('data-f'); rows[+i][k] = t.type === 'checkbox' ? t.checked : t.value;
+      if (k === 'active' && e.type === 'change') draw();
+    };
+    draw();
   }
 
   // ---------- приход денег на главной: день, неделя, месяц, год, вся история ----------
@@ -1074,7 +1108,7 @@
   // ---------- общие кусочки для новых разделов ----------
   function mln(x, d) { return x == null || !isFinite(x) ? '—' : num(x / 1e6, d == null ? 1 : d); }
   function mgrLink(n) { return '<a href="#mgr/' + encodeURIComponent(n) + '">' + esc(n) + '</a>'; }
-  function isMgr(n) { return ['Пронткилевич', 'Станевская', 'Удальцова', 'Дворин', 'Кузьмич', 'Гоголюк', 'Филимонова', 'Прохорович'].indexOf(n) >= 0; }
+  function isMgr(n) { return MGRS.indexOf(n) >= 0; }
   function mName(n) { return isMgr(n) ? mgrLink(n) : esc(n) + ' <span class="small muted">не в ОП</span>'; }
   function details(title, inner, open) { return '<details class="card"' + (open ? ' open' : '') + '><summary style="cursor:pointer;font-weight:650">' + title + '</summary><div style="margin-top:10px">' + inner + '</div></details>'; }
   function updLine(st, label) { if (!st || !st.updated) return ''; return esc(label) + ' ' + st.updated.slice(8, 10) + '.' + st.updated.slice(5, 7) + ' ' + st.updated.slice(11, 16); }
@@ -1586,7 +1620,7 @@
   // старт: счётчик правок для бейджа
   function start() {
     api('/api/actions').then(function (a) { pendingCount = a.filter(function (x) { return x.status === 'pending' || x.status === 'error'; }).length; drawNav((location.hash || '#home').slice(1).split('/')[0]); }).catch(function () {});
-    route();
+    api('/api/team').then(function (t) { setTeam(t.managers); }).catch(function () {}).then(route);
   }
   if (STATIC) unlock().then(start).catch(function (e) { if (e && e.message !== 'old') fail(e); });
   else start();
