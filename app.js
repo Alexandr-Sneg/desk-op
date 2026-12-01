@@ -84,6 +84,7 @@
     if (p === '/api/actions') return Promise.resolve(D.actions);
     if (p === '/api/grading') return Promise.resolve(D.grading);
     if (p === '/api/plans') return Promise.resolve(D.plans);
+    if (p === '/api/bonus') return D.bonusBlob ? blobJson(D.bonusBlob) : Promise.resolve({ months: [], team: [] });
     if (p === '/api/team') return Promise.resolve({ managers: D.team || [] });
     if (p === '/api/money') return D.moneyBlob ? blobJson(D.moneyBlob) : Promise.resolve({ none: true });
     var one = { '/api/forecast': 'forecastBlob', '/api/debts': 'debtsBlob', '/api/sleeping': 'sleepingBlob' }[p];
@@ -142,7 +143,7 @@
 
   // ---------- меню ----------
   var ROUTES = [['home', 'Главная'], ['maneuver', 'Планирование'], ['fact', 'Выполнение'], ['money', 'Деньги'], ['debts', 'Дебиторка'], ['managers', 'Менеджеры'], ['clients', 'Клиентская база'], ['sleeping', 'Засыпающие'],
-    ['plans', 'Планы'], ['abc', 'ABC'], ['prices', 'Прайсы и конкуренты'], ['redaction', 'Редакция'], ['training', 'Обучение'], ['messages', 'Сообщения'], ['system', 'Система']];
+    ['plans', 'Планы'], ['bonus', 'Премии'], ['abc', 'ABC'], ['prices', 'Прайсы и конкуренты'], ['redaction', 'Редакция'], ['training', 'Обучение'], ['messages', 'Сообщения'], ['system', 'Система']];
   function drawNav(cur) {
     navEl.innerHTML = ROUTES.map(function (r) {
       return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? '<span class="badge">' + pendingCount + '</span>' : '') + '</a>';
@@ -164,6 +165,7 @@
     main.innerHTML = '<div class="loading">Загрузка…</div>';
     if (r === 'view') return viewFile(decodeURIComponent(parts[1] || ''));
     if (r === 'red') { drawNav('redaction'); return redPage(decodeURIComponent(parts[1] || ''), parts[2]); }
+    if (r === 'bonus') return section('bonus');
     if (r === 'mgr') { drawNav('managers'); return managerPage(decodeURIComponent(parts[1] || '')); }
     if (r === 'home') return home();
     return section(r);
@@ -299,6 +301,7 @@
       if (sj) { var jb = document.createElement('div'); main.appendChild(jb); jobButtons(jb, sj, 'Обновить по запросу', true); }
       if (s.widget === 'fact') factWidget(w);
       if (s.widget === 'plans') plansWidget(w);
+      if (s.widget === 'bonus') bonusWidget(w);
       if (s.widget === 'grading') gradingWidget(w);
       if (s.widget === 'money') moneyWidget(w);
       if (s.widget === 'pricing') pricingWidget(w);
@@ -1565,6 +1568,138 @@
         if (t.hasAttribute('data-plan')) { var pk = t.getAttribute('data-plan'), v2 = prompt('План — ' + ymName(pk) + ', ' + zn + ', млн ₽.\nПустое поле — вернуть расчёт приложения.', t.textContent.replace(/\s/g, '')); if (v2 !== null) save({ op: 'plan', ym: pk, z: z, v: v2.trim() }); }
       };
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+
+  // ---------- «Премии менеджеров»: служебка о премировании (Excel/Word) → ОП РФ по месяцам, правка, доп. премия, итог ----------
+  var bonusState = { ym: '', parsed: null };
+  function bonusWidget(w) {
+    w.innerHTML = '<div class="loading">Загружаю…</div>';
+    api('/api/bonus').then(function (j) { drawBonus(w, j); }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+  function drawBonus(w, j) {
+    var ED = !STATIC, ZN3 = { 'Ц': 'Центр', 'Ю': 'Юг', 'С': 'Север' }, ZO = ['Ц', 'Ю', 'С'];
+    var tm = {}; (j.team || []).forEach(function (t) { tm[t.short] = t; });
+    var zoneOf2 = function (k) { return (tm[k] || {}).zone || 'С'; };
+    var shortName = function (r) { var p = String(r.fio || r.short).split(/s+/); return p[0] + (p[1] ? ' ' + p[1].charAt(0) + '.' : '') + (p[2] ? ' ' + p[2].charAt(0) + '.' : ''); };
+    var rub = function (x) { return num(x, 2); }, tot = function (r) { return (+r.base || 0) + (+r.extra || 0); };
+    var M = {}; j.months.forEach(function (m) { M[m.ym] = m; });
+    var yms = j.months.map(function (m) { return m.ym; }).sort().reverse();
+    var person = decodeURIComponent((location.hash.split('/')[1] || ''));
+    var h = '';
+
+    // карточка сотрудника: все месяцы
+    if (person) {
+      var list = yms.map(function (ym) { var r = (M[ym].rows || []).filter(function (x) { return x.short === person; })[0]; return r ? { ym: ym, r: r } : null; }).filter(Boolean);
+      var sum = list.reduce(function (s, x) { return s + tot(x.r); }, 0), t = tm[person] || {};
+      h += '<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">' + esc(person) + (t.first ? ' ' + esc(t.first) : '') + ' <span class="small muted">' + esc(ZN3[t.zone] || '') + (t.active === false ? ' · ушёл' : '') + '</span></h3><a href="#bonus" class="small">← весь отдел</a></div>' +
+        (isMgr(person) ? '<div class="small" style="margin-top:4px"><a href="#mgr/' + encodeURIComponent(person) + '">Карточка менеджера →</a></div>' : '') +
+        '<div class="tiles" style="margin-top:10px"><div class="tile"><div class="k">Всего за ' + list.length + ' мес.</div><div class="v">' + rub(sum) + '</div></div><div class="tile"><div class="k">В среднем в месяц</div><div class="v">' + (list.length ? rub(sum / list.length) : '—') + '</div></div></div>' +
+        '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th class="l">Месяц</th><th>Премия</th><th>Доп. премия</th><th>Итого</th><th class="l">Комментарий</th></tr></thead><tbody>' +
+        list.map(function (x) { return '<tr><td class="l"><a href="#bonus" data-ym="' + x.ym + '">' + cap(ymName(x.ym)) + '</a></td><td>' + rub(x.r.base) + '</td><td>' + (x.r.extra ? rub(x.r.extra) : '—') + '</td><td><b>' + rub(tot(x.r)) + '</b></td><td class="l small">' + esc(x.r.note || '') + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' + (list.length ? '' : '<div class="muted">Премий пока нет.</div>') + '</div>';
+      w.innerHTML = h;
+      w.onclick = function (e) { var a = e.target.closest ? e.target.closest('a[data-ym]') : null; if (a) bonusState.ym = a.getAttribute('data-ym'); };
+      return;
+    }
+
+    if (!bonusState.ym || !M[bonusState.ym]) bonusState.ym = yms[0] || '';
+    var cur = M[bonusState.ym], rows = cur ? cur.rows.map(function (r) { return { short: r.short, fio: r.fio, pos: r.pos, base: r.base, extra: r.extra, note: r.note }; }) : [];
+
+    // загрузка служебки
+    if (ED) h += '<div class="card"><h3 style="margin-top:0">Загрузить служебку о премировании</h3><div class="note" style="margin-top:0">Excel (.xlsx, .xls, .csv) или Word (.doc, .docx) — как служебная записка: ФИО, должность, сумма. Приложение возьмёт только менеджеров ОП РФ из «Состава отдела», месяц найдёт в тексте («за Октябрь 2026»).</div>' +
+      '<div class="row" style="margin-top:8px"><input type="file" id="bfile" accept=".xlsx,.xlsm,.xls,.csv,.doc,.docx,.rtf" style="max-width:100%"><button class="btn pri" type="button" id="bparse">Разобрать файл</button></div><div class="note" id="bmsg"></div><div id="bprev"></div></div>';
+
+    // месяц
+    h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Премии ОП РФ</h3>' +
+      (yms.length ? '<select id="bym">' + yms.map(function (ym) { return '<option value="' + ym + '"' + (ym === bonusState.ym ? ' selected' : '') + '>' + cap(ymName(ym)) + '</option>'; }).join('') + '</select>' : '') + '</div>';
+    if (!cur) h += '<div class="muted" style="margin-top:8px">Пока нет ни одного месяца' + (ED ? ' — загрузите служебку выше.' : '.') + '</div></div>';
+    else {
+      var cell = function (i, f, v, wdt) { return ED ? '<input data-i="' + i + '" data-f="' + f + '" value="' + esc(f === 'note' ? (v || '') : String(v == null ? '' : v).replace('.', ',')) + '"' + (f === 'note' ? '' : ' inputmode="decimal"') + ' style="width:' + wdt + 'px;text-align:' + (f === 'note' ? 'left' : 'right') + '">' : (f === 'note' ? esc(v || '') : (v ? rub(v) : '—')); };
+      h += '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th class="l">Сотрудник</th><th>Премия</th><th>Доп. премия</th><th class="l">Комментарий</th><th>Итого</th>' + (ED ? '<th></th>' : '') + '</tr></thead><tbody>';
+      var T = { base: 0, extra: 0 };
+      ZO.forEach(function (z) {
+        var zr = rows.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return zoneOf2(x.r.short) === z; }); if (!zr.length) return;
+        var S = { base: 0, extra: 0 };
+        h += '<tr class="grp"><td colspan="' + (ED ? 6 : 5) + '">' + ZN3[z] + '</td></tr>';
+        zr.forEach(function (x) { var r = x.r; S.base += +r.base || 0; S.extra += +r.extra || 0;
+          h += '<tr><td class="l" style="white-space:nowrap"><a href="#bonus/' + encodeURIComponent(r.short) + '" title="' + esc((r.fio || '') + (r.pos ? ' — ' + r.pos : '')) + '">' + esc(shortName(r)) + '</a></td><td>' + cell(x.i, 'base', r.base, 90) + '</td><td>' + cell(x.i, 'extra', r.extra, 80) + '</td><td class="l">' + cell(x.i, 'note', r.note, 150) + '</td><td><b data-tot="' + x.i + '">' + rub(tot(r)) + '</b></td>' +
+            (ED ? '<td><button class="btn" type="button" data-del="' + x.i + '" title="Убрать из месяца" style="min-height:28px;padding:2px 8px">×</button></td>' : '') + '</tr>'; });
+        T.base += S.base; T.extra += S.extra;
+        h += '<tr class="tot"><td class="l">Итого ' + ZN3[z] + '</td><td>' + rub(S.base) + '</td><td>' + rub(S.extra) + '</td><td></td><td>' + rub(S.base + S.extra) + '</td>' + (ED ? '<td></td>' : '') + '</tr>';
+      });
+      h += '<tr class="tot"><td class="l"><b>Отдел</b></td><td>' + rub(T.base) + '</td><td>' + rub(T.extra) + '</td><td></td><td><b>' + rub(T.base + T.extra) + '</b></td>' + (ED ? '<td></td>' : '') + '</tr></tbody></table></div>';
+      var missing = (j.team || []).filter(function (t) { return !rows.some(function (r) { return r.short === t.short; }); });
+      if (ED) h += '<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">' + (missing.length ? '<select id="badd"><option value="">+ сотрудник…</option>' + missing.map(function (t) { return '<option value="' + esc(t.short) + '">' + esc(t.short) + (t.active ? '' : ' (ушёл)') + '</option>'; }).join('') + '</select>' : '') +
+        '<button class="btn pri" type="button" id="bsave">Сохранить изменения</button><button class="btn" type="button" id="bdelm">Удалить месяц</button></div><div class="note" id="bmsg2">Суммы — как в служебке (руб.). Измените число в ячейке и нажмите «Сохранить изменения». Нажмите на сотрудника — его премии по всем месяцам.</div>';
+      if (cur.files && cur.files.length) h += '<div class="small muted" style="margin-top:6px">Файлы: ' + cur.files.map(function (f) { return esc(f.name) + ' (' + esc(f.at) + ')'; }).join('; ') + '</div>';
+      h += '</div>';
+    }
+
+    // по месяцам: отдел и регионы
+    if (yms.length) {
+      h += '<div class="card"><h3 style="margin-top:0">По месяцам</h3><div class="tw"><table class="t"><thead><tr><th class="l">Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th></tr></thead><tbody>' +
+        yms.map(function (ym) { var s = { 'Ц': 0, 'Ю': 0, 'С': 0 }, a = 0; M[ym].rows.forEach(function (r) { var v = tot(r); s[zoneOf2(r.short)] += v; a += v; });
+          return '<tr><td class="l"><a href="#bonus" data-ym="' + ym + '">' + cap(ymName(ym)) + '</a></td><td>' + rub(s['Ц']) + '</td><td>' + rub(s['Ю']) + '</td><td>' + rub(s['С']) + '</td><td><b>' + rub(a) + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>';
+    }
+    w.innerHTML = h;
+
+    var $ = function (s) { return w.querySelector(s); }, msg2 = function (t, err) { var m = $('#bmsg2'); if (m) { m.className = 'note ' + (err ? 'err' : ''); m.textContent = t; } };
+    w.onclick = function (e) {
+      var a = e.target.closest ? e.target.closest('a[data-ym]') : null; if (a) { e.preventDefault(); bonusState.ym = a.getAttribute('data-ym'); drawBonus(w, j); window.scrollTo(0, 0); return; }
+      var d = e.target.closest ? e.target.closest('button[data-del]') : null; if (d) { rows.splice(+d.getAttribute('data-del'), 1); cur.rows = rows; drawBonus(w, j); msg2('Строка убрана — нажмите «Сохранить изменения».'); }
+    };
+    var ys = $('#bym'); if (ys) ys.onchange = function () { bonusState.ym = this.value; drawBonus(w, j); };
+    if (!ED) return;
+    w.oninput = function (e) {
+      var t = e.target, i = t.getAttribute && t.getAttribute('data-i'); if (i == null || !rows[+i]) return;
+      var f = t.getAttribute('data-f'); rows[+i][f] = f === 'note' ? t.value : t.value.replace(/\s/g, '').replace(',', '.');
+      var b = w.querySelector('[data-tot="' + i + '"]'); if (b) b.textContent = rub(tot(rows[+i]));
+    };
+    var ad = $('#badd'); if (ad) ad.onchange = function () { var k = this.value; if (!k) return; var t = tm[k] || {}; rows.push({ short: k, fio: k + (t.first ? ' ' + t.first : ''), pos: 'Специалист по продаже', base: 0, extra: 0, note: '' }); cur.rows = rows; drawBonus(w, j); msg2('Добавлен ' + k + ' — впишите суммы и сохраните.'); };
+    var sv = $('#bsave'); if (sv) sv.onclick = function () { msg2('⏳ Сохраняю…'); api('/api/bonus/save', { json: { ym: bonusState.ym, rows: rows }, soft: true }).then(function (r) { if (r.ok) bonusWidget(w); else msg2(r.msg, true); }); };
+    var dm = $('#bdelm'); if (dm) dm.onclick = function () { if (!confirm('Удалить премии за ' + ymName(bonusState.ym) + '?')) return; api('/api/bonus/remove', { json: { ym: bonusState.ym }, soft: true }).then(function (r) { bonusState.ym = ''; if (r.ok) bonusWidget(w); else msg2(r.msg, true); }); };
+
+    // разбор файла → предпросмотр → сохранить
+    $('#bparse').onclick = function () {
+      var f = $('#bfile').files[0], m = $('#bmsg'), btn = this;
+      if (!f) { m.className = 'note err'; m.textContent = 'Выберите файл.'; return; }
+      if (f.size > 28e6) { m.className = 'note err'; m.textContent = 'Файл больше 28 МБ.'; return; }
+      btn.disabled = true; m.className = 'note'; m.textContent = '⏳ Читаю файл…' + (/\.docx?$|\.rtf$/i.test(f.name) ? ' (Word — до минуты)' : '');
+      var rd = new FileReader();
+      rd.onload = function () {
+        api('/api/bonus/parse', { json: { name: f.name, b64: bytesToB64(new Uint8Array(rd.result)) }, soft: true }).then(function (r) {
+          btn.disabled = false;
+          if (!r.ok) { m.className = 'note err'; m.textContent = r.msg; return; }
+          m.className = 'note'; m.textContent = 'Нашёл менеджеров ОП РФ: ' + r.rows.length + (r.skipped.length ? '. Других сотрудников (не показываем): ' + r.skipped.length : '') + '. Проверьте месяц и сохраните.';
+          bonusState.parsed = r; drawPreview();
+        });
+      };
+      rd.readAsArrayBuffer(f);
+    };
+    function drawPreview() {
+      var r = bonusState.parsed, box = $('#bprev'); if (!r) return;
+      var d0 = new Date(), ym0 = r.ym || (d0.getFullYear() + '-' + String(d0.getMonth() || 12).padStart(2, '0')), y0 = +ym0.slice(0, 4), yrs = [];
+      for (var y = d0.getFullYear() + 1; y >= 2023; y--) yrs.push(y);
+      var sum = r.rows.reduce(function (s, x) { return s + x.base; }, 0);
+      box.innerHTML = '<div class="row" style="margin-top:8px;gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="small">Месяц<br><select id="pm">' + MONTHS.map(function (n, i) { return '<option value="' + String(i + 1).padStart(2, '0') + '"' + (i + 1 === +ym0.slice(5) ? ' selected' : '') + '>' + cap(n) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="small">Год<br><select id="py">' + yrs.map(function (y) { return '<option' + (y === y0 ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></label>' +
+        '<span id="pmode"></span><button class="btn pri" type="button" id="psave">Сохранить</button><button class="btn" type="button" id="pcancel">Отмена</button></div>' +
+        (r.ym ? '' : '<div class="note err">Месяц в файле не нашёл — выберите сами.</div>') +
+        '<div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th class="l">Сотрудник</th><th class="l">Должность</th><th>Премия</th></tr></thead><tbody>' +
+        r.rows.map(function (x) { return '<tr><td class="l">' + esc(x.fio) + '</td><td class="l small">' + esc(x.pos) + '</td><td>' + rub(x.base) + '</td></tr>'; }).join('') +
+        '<tr class="tot"><td class="l">Итого</td><td></td><td>' + rub(sum) + '</td></tr></tbody></table></div>';
+      var ymSel = function () { return $('#py').value + '-' + $('#pm').value; };
+      var modeBox = function () { $('#pmode').innerHTML = M[ymSel()] ? '<label class="small">За этот месяц уже есть премии<br><select id="pmo"><option value="replace">заменить суммы (доп. премии останутся)</option><option value="add">добавить к месяцу (вторая служебка)</option></select></label>' : ''; };
+      modeBox(); $('#pm').onchange = $('#py').onchange = modeBox;
+      $('#pcancel').onclick = function () { bonusState.parsed = null; box.innerHTML = ''; $('#bmsg').textContent = ''; };
+      $('#psave').onclick = function () {
+        var ym = ymSel(), mo = $('#pmo') ? $('#pmo').value : 'replace', m = $('#bmsg');
+        api('/api/bonus/save', { json: { ym: ym, rows: r.rows, file: r.file, fromFile: true, mode: mo }, soft: true }).then(function (x) {
+          if (!x.ok) { m.className = 'note err'; m.textContent = x.msg; return; }
+          bonusState.parsed = null; bonusState.ym = ym; bonusWidget(w);
+        });
+      };
+    }
   }
 
   // ---------- клиентская база ----------
