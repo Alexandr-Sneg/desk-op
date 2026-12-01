@@ -87,7 +87,7 @@
     var one = { '/api/forecast': 'forecastBlob', '/api/debts': 'debtsBlob', '/api/sleeping': 'sleepingBlob' }[p];
     if (one) return D[one] ? blobJson(D[one]) : Promise.resolve({ none: true });
     if (p === '/api/managers') return Promise.resolve(D.managers || []);
-    if (p === '/api/abc') { var ak = q(url, 'period') + '|' + q(url, 'grp') + '|' + q(url, 'scope'), ab = (D.abcBlobs || {})[ak]; return ab ? blobJson(ab) : Promise.reject(new Error('В копии для телефона этот срез не посчитан — откройте на компе или выберите «Последние 12 месяцев», «Вся история», год или один из последних 13 месяцев.')); }
+    if (p === '/api/abc') { var ak = q(url, 'period') + '|' + q(url, 'grp') + '|' + q(url, 'scope'), ab = (D.abcBlobs || {})[ak]; return ab ? blobJson(ab) : Promise.reject(new Error('В копии для телефона этот срез не посчитан — откройте на компе или выберите «Последние 12 месяцев», «Вся история», год или месяц с 2023 года.')); }
     if (p === '/api/income') return D.incomeBlob ? blobJson(D.incomeBlob) : Promise.reject(new Error('нет'));
     if (p === '/api/messages') return D.messagesBlob ? blobJson(D.messagesBlob) : Promise.reject(new Error('Нет данных'));
     if (p === '/api/training') return D.trainingBlob ? blobJson(D.trainingBlob) : Promise.reject(new Error('Нет данных обучения'));
@@ -1019,9 +1019,13 @@
     api('/api/abc?period=' + abcState.period + '&grp=' + abcState.grp + '&scope=' + abcState.scope).then(function (x) {
       if (x.none) { w.innerHTML = '<div class="card">Данных по позициям отгрузок пока нет — идёт первая выгрузка из мс (около часа).</div>'; return; }
       var S = x.summary, tot = x.total || 1;
-      var opt = function (v, t) { return '<option value="' + v + '"' + (abcState.period === v ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-      var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев') + opt('all', 'Вся история') +
-        '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год'); }).join('') + '</optgroup><optgroup label="Месяц">' + x.periods.months.map(function (m) { return opt(m, cap(ymName(m))); }).join('') + '</optgroup></select>' +
+      // период — двумя списками: год (или «12 месяцев» / «вся история») и месяц внутри года («весь год» — по году)
+      var pe = abcState.period, pY = /^\d{4}/.test(pe) ? pe.slice(0, 4) : pe, pM = /^\d{4}-\d{2}$/.test(pe) ? pe.slice(5) : '';
+      var opt = function (v, t, on) { return '<option value="' + v + '"' + (on ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+      var mOfY = /^\d{4}$/.test(pY) ? x.periods.months.filter(function (m) { return m.slice(0, 4) === pY; }).slice().reverse() : [];
+      var html = '<div class="card"><div class="row"><select id="aper">' + opt('y12', 'Последние 12 месяцев', pY === 'y12') + opt('all', 'Вся история', pY === 'all') +
+        '<optgroup label="Год">' + x.periods.years.map(function (y) { return opt(y, y + ' год', pY === y); }).join('') + '</optgroup></select>' +
+        '<select id="amon"' + (mOfY.length ? '' : ' disabled') + '>' + opt('', mOfY.length ? 'Весь год' : '—', !pM) + mOfY.map(function (m) { return opt(m.slice(5), cap(MONTHS[+m.slice(5) - 1]), pM === m.slice(5)); }).join('') + '</select>' +
         '<div class="seg" id="agrp">' + [['own', 'Своё производство ★'], ['form', 'Формовка'], ['cast', 'Литьё'], ['', 'Все товары'], ['sop', 'Сопутка'], ['order', 'Под заказ']].map(function (g) { return '<button type="button" data-g="' + g[0] + '" class="' + (abcState.grp === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>' +
         (STATIC ? '<a class="btn" style="margin-left:auto" href="' + botLink('upd_data') + '" target="_blank" rel="noopener">↻ Обновить из мс</a>' : '<button class="btn" type="button" id="arf" style="margin-left:auto">↻ Обновить из мс</button>') +
         '</div><div class="note" id="arfmsg" style="display:none"></div>' +
@@ -1056,6 +1060,7 @@
       }
       abcRefresh(w);
       w.querySelector('#aper').addEventListener('change', function () { abcState.period = this.value; abcWidget(w); });
+      w.querySelector('#amon').addEventListener('change', function () { abcState.period = this.value ? pY + '-' + this.value : pY; abcWidget(w); });
       w.querySelector('#agrp').addEventListener('click', function (e) { var g = e.target.getAttribute('data-g'); if (g == null) return; abcState.grp = g; abcWidget(w); });
       w.querySelector('#acl').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c == null) return; abcState.cls = c; var bs = this.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-c') === c ? 'on' : ''; draw(); });
       w.querySelector('#aq').addEventListener('input', function () { abcState.q = this.value; draw(); });
