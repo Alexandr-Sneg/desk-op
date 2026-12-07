@@ -17,7 +17,7 @@
   // ---------- утилиты ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function num(x, d) { if (x == null || !isFinite(x)) return '—'; return Number(x).toFixed(d == null ? 1 : d).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
-  function u(x) { return x == null ? '—' : num(x, 1) + ' ю'; }
+  function u(x) { return x == null ? '—' : num(x, 1) + ' млн'; }
   function pct(x) { return x == null || !isFinite(x) ? '—' : Math.round(x * 100) + '%'; }
   function ymName(ym) { var p = ym.split('-'); return MONTHS[+p[1] - 1] + ' ' + p[0]; }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -135,21 +135,32 @@
   }
   function fail(e) { if (e && e.message === 'login') return; main.innerHTML = '<div class="card err">Не получилось загрузить: ' + esc(e && e.message || e) + '</div>'; }
   function el(html) { var d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild || d.firstChild; }
-  function statusOf(ratio, closed) {
+  // статус выполнения плана. pace — доля прошедших рабочих дней: в первые дни месяца (меньше 15%) судить рано — серый, без тревоги
+  function statusOf(ratio, closed, pace) {
+    if (!closed && pace != null && pace < 0.15) return '<span class="st idle">рано судить</span>';
     if (ratio == null || !isFinite(ratio)) return '';
     if (closed) return ratio >= 1 ? '<span class="st good">выполнен</span>' : '<span class="st bad">не выполнен</span>';
     return ratio >= 1 ? '<span class="st good">в темпе</span>' : ratio >= 0.9 ? '<span class="st warn">чуть отстаёт</span>' : '<span class="st bad">отстаёт</span>';
   }
 
   // ---------- меню ----------
-  var ROUTES = [['home', 'Главная'], ['maneuver', 'Планирование'], ['fact', 'Выполнение'], ['money', 'Деньги'], ['debts', 'Дебиторка'], ['managers', 'Менеджеры'], ['clients', 'Клиентская база'], ['sleeping', 'Засыпающие'],
-    ['plans', 'Планы'], ['bonus', 'Премии'], ['abc', 'ABC'], ['prices', 'Прайсы и конкуренты'], ['redaction', 'Редакция'], ['training', 'Обучение'], ['messages', 'Сообщения'], ['system', 'Система']];
+  // разделы сгруппированы (решение РОП 01.12.2026): сверху 6 групп, под ними — разделы текущей группы
+  var GROUPS = [
+    { id: 'home', t: 'Главная', items: [['home', 'Главная']] },
+    { id: 'money', t: 'Деньги', items: [['fact', 'Выполнение'], ['maneuver', 'Прогноз'], ['money', 'Поступления'], ['debts', 'Дебиторка'], ['plans', 'Планы']] },
+    { id: 'team', t: 'Команда', items: [['managers', 'Менеджеры'], ['bonus', 'Премии'], ['messages', 'Сообщения'], ['training', 'Обучение']] },
+    { id: 'clients', t: 'Клиенты', items: [['clients', 'База и градация'], ['sleeping', 'Засыпающие']] },
+    { id: 'goods', t: 'Товар', items: [['abc', 'ABC'], ['prices', 'Прайсы и конкуренты']] },
+    { id: 'service', t: 'Сервис', items: [['system', 'Система'], ['redaction', 'Редакция']] }];
+  var ROUTES = []; GROUPS.forEach(function (g) { g.items.forEach(function (r) { ROUTES.push(r); }); });
+  function groupOf(cur) { for (var i = 0; i < GROUPS.length; i++) for (var k = 0; k < GROUPS[i].items.length; k++) if (GROUPS[i].items[k][0] === cur) return GROUPS[i]; return null; }
   function drawNav(cur) {
-    navEl.innerHTML = ROUTES.map(function (r) {
-      return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? '<span class="badge">' + pendingCount + '</span>' : '') + '</a>';
-    }).join('');
-    var mg = document.getElementById('menugrid'); if (mg) mg.innerHTML = ROUTES.map(function (r) { return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? ' (' + pendingCount + ')' : '') + '</a>'; }).join('');
-    var on = navEl.querySelector('.on'); if (on && on.scrollIntoView && window.innerWidth < 700) try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
+    var g = groupOf(cur), badge = function (id) { return id === 'home' && pendingCount ? '<span class="badge">' + pendingCount + '</span>' : ''; };
+    navEl.innerHTML = GROUPS.map(function (x) { return '<a href="#' + x.items[0][0] + '" class="' + (g === x ? 'on' : '') + '">' + esc(x.t) + badge(x.id) + '</a>'; }).join('');
+    var sub = document.getElementById('subnav');
+    if (sub) { sub.innerHTML = g && g.items.length > 1 ? g.items.map(function (r) { return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + '</a>'; }).join('') : ''; sub.parentNode.style.display = sub.innerHTML ? '' : 'none'; }
+    var mg = document.getElementById('menugrid'); if (mg) mg.innerHTML = GROUPS.map(function (x) { return '<div class="mgh">' + esc(x.t) + '</div>' + x.items.map(function (r) { return '<a href="#' + r[0] + '" class="' + (r[0] === cur ? 'on' : '') + '">' + esc(r[1]) + (r[0] === 'home' && pendingCount ? ' (' + pendingCount + ')' : '') + '</a>'; }).join(''); }).join('');
+    var on = sub && sub.querySelector('.on'); if (on && on.scrollIntoView && window.innerWidth < 700) try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
   }
   document.getElementById('logout').addEventListener('click', function () {
     if (STATIC) { try { localStorage.removeItem(LS); } catch (e) {} location.hash = ''; location.reload(); return; }
@@ -249,15 +260,16 @@
         var vk = f.plans ? Object.keys(f.plans) : [], pace = f.wdAll ? f.wdDone / f.wdAll : null;
         html += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Приход денег — ' + esc(ymName(f.ym)) + '</h2><a href="#fact" class="small">Подробно →</a></div><div class="tiles">' +
           '<div class="tile"><div class="k">Факт отдела</div><div class="v">' + u(f.reg['Отдел']) + '</div><div class="s">' + (f.isCur ? 'прошло ' + f.wdDone + ' из ' + f.wdAll + ' раб. дней' : 'месяц закрыт') + '</div></div>' +
-          vk.map(function (k) { var pl = f.plans[k]['Отдел'], r = f.reg['Отдел'] / pl; return '<div class="tile"><div class="k">' + esc(k === 'plan' ? 'План' : k === 'plan1' ? 'План 1' : 'План 2') + ': ' + u(pl) + '</div><div class="v">' + pct(r) + '</div><div class="s">' + statusOf(f.isCur ? r / pace : r, !f.isCur) + '</div></div>'; }).join('') +
-          ['Ц', 'Ю', 'С'].map(function (z) { var pl = vk.length ? f.plans[vk[0]][z] : null; return '<div class="tile"><div class="k">' + ZN[z] + '</div><div class="v">' + u(f.reg[z]) + '</div><div class="s">' + (pl ? pct(f.reg[z] / pl) + ' плана' + (vk.length > 1 ? ' 1' : '') : '') + '</div></div>'; }).join('') +
+          vk.map(function (k) { var pl = f.plans[k]['Отдел'], r = f.reg['Отдел'] / pl; return '<div class="tile"><div class="k">' + esc(k === 'plan' ? 'План' : k === 'plan1' ? 'План 1' : 'План 2') + ': ' + u(pl) + '</div><div class="v">' + pct(r) + '</div><div class="s">' + statusOf(f.isCur ? r / pace : r, !f.isCur, f.isCur ? pace : null) + '</div></div>'; }).join('') +
+          // регионы — одной плиткой-таблицей, а не тремя большими (главная — коротко, подробно в «Выполнении»)
+          '<a class="tile" href="#fact" style="color:inherit;grid-column:1/-1"><div class="k">По регионам · план месяца</div>' + ['Ц', 'Ю', 'С'].map(function (z) { var pl = vk.length ? f.plans[vk[0]][z] : null, r = pl ? f.reg[z] / pl : null; return '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap"><span>' + ZN[z] + '</span><span><b>' + u(f.reg[z]) + '</b>' + (r != null ? ' · ' + pct(r) : '') + '</span></div>'; }).join('') + '</a>' +
           '</div>';
         var ex = h.extra || {};
         if (ex.forecast || ex.products) {
           var fp = ex.forecast, pp = ex.products;
           html += '<div class="tiles" style="margin-top:12px">' +
-            (fp ? '<a class="tile" href="#maneuver" style="color:inherit"><div class="k">Прогноз месяца по датам оплаты</div><div class="v">' + num(fp.byDates / 1e6) + ' ю</div><div class="s">' + (fp.plan ? pct(fp.byDates / fp.plan) + ' плана · ' : '') + 'по прошлым мес. ' + num((fp.bySeason || 0) / 1e6) + ' ю →</div></a>' : '') +
-            (fp && fp.plan ? '<a class="tile" href="#maneuver" style="color:inherit"><div class="k">' + (fp.plan > fp.byDates ? 'Не хватает до плана' : 'Запас над планом') + '</div><div class="v ' + (fp.plan > fp.byDates ? 'neg' : 'pos') + '">' + num(Math.abs(fp.plan - fp.byDates) / 1e6) + ' ю</div><div class="s">осталось ' + fp.remIncl + ' раб. дн. · долги клиентов ' + num(fp.debt / 1e6) + ' ю</div></a>' : '') +
+            (fp ? '<a class="tile" href="#maneuver" style="color:inherit"><div class="k">Прогноз месяца по датам оплаты</div><div class="v">' + num(fp.byDates / 1e6) + ' млн</div><div class="s">' + (fp.plan ? pct(fp.byDates / fp.plan) + ' плана · ' : '') + 'по прошлым мес. ' + num((fp.bySeason || 0) / 1e6) + ' млн →</div></a>' : '') +
+            (fp && fp.plan ? '<a class="tile" href="#maneuver" style="color:inherit"><div class="k">' + (fp.plan > fp.byDates ? 'Не хватает до плана' : 'Запас над планом') + '</div><div class="v ' + (fp.plan > fp.byDates ? (f.isCur && pace < 0.15 ? '' : 'neg') : 'pos') + '">' + num(Math.abs(fp.plan - fp.byDates) / 1e6) + ' млн</div><div class="s">осталось ' + fp.remIncl + ' раб. дн. · долги клиентов ' + num(fp.debt / 1e6) + ' млн</div></a>' : '') +
             (pp ? '<a class="tile" href="#fact" style="color:inherit"><div class="k">Своё производство в отгрузках</div><div class="v">' + pct(pp.own / pp.all) + '</div><div class="s">горшки и кассеты ' + num(pp.own / 1e6) + ' млн · сопутка ' + num(pp.sop / 1e6) + ' млн</div></a>' : '') +
             '</div>';
         }
@@ -297,6 +309,7 @@
         (s.links.length ? '<div class="card"><h3>Ссылки</h3>' + s.links.map(function (l) { return '<div><a href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.title) + ' ↗</a></div>'; }).join('') + '</div>' : '') +
         (s.groups.length ? filesHtml(s.groups) : (s.widget ? '' : '<div class="card muted">Пока пусто.</div>'));
       var w = document.getElementById('widget');
+      if (s.widget) w.innerHTML = '<div class="loading">Загружаю…</div>';   // не пустота, пока раздел считается
       var sj = { maneuver: ['data'], debts: ['data'], sleeping: ['data'], managers: ['data'], clients: ['grad', 'data'], money: ['data', 'bot'] }[s.id];
       if (sj) { var jb = document.createElement('div'); main.appendChild(jb); jobButtons(jb, sj, 'Обновить по запросу', true); }
       if (s.widget === 'fact') factWidget(w);
@@ -333,7 +346,7 @@
       if (vk.length) {
         html += '<div style="margin-top:12px">' + ['Отдел', 'Ц', 'Ю', 'С'].map(function (z) {
           var fa = f.reg[z], p0 = f.plans[vk[0]][z], r0 = fa / p0;
-          return '<div class="prog"><div class="lbl"><span><b>' + ZN[z] + '</b> · факт <b>' + u(fa) + '</b></span><span>' + vk.map(function (k) { var p = f.plans[k][z]; return vn(k) + ' ' + u(p) + ' — <b>' + pct(fa / p) + '</b>'; }).join(' · ') + ' ' + statusOf(closed ? r0 : r0 / pace, closed) + '</span></div>' +
+          return '<div class="prog"><div class="lbl"><span><b>' + ZN[z] + '</b> · факт <b>' + u(fa) + '</b></span><span>' + vk.map(function (k) { var p = f.plans[k][z]; return vn(k) + ' ' + u(p) + ' — <b>' + pct(fa / p) + '</b>'; }).join(' · ') + ' ' + statusOf(closed ? r0 : r0 / pace, closed, closed ? null : pace) + '</span></div>' +
             '<div class="bar" title="Чёрная риска — где нужно быть сегодня"><i style="width:' + Math.min(100, r0 * 100).toFixed(1) + '%"></i>' + (closed ? '' : '<u style="left:' + (pace * 100).toFixed(1) + '%"></u>') + '</div></div>';
         }).join('') + '<div class="note">Полоса — выполнение ' + (vk.length > 1 ? 'плана 1' : 'плана') + '; чёрная риска — где нужно быть сегодня по рабочим дням. «Без региона» (' + u(f.reg['Б']) + ') входит только в отдел.</div></div>';
       } else html += '<div class="note">На ' + esc(ymName(f.ym)) + ' плана нет — показан только факт.</div>';
@@ -366,7 +379,7 @@
           f.hist.map(function (h) {
             var k = Object.keys(h.plans)[0];
             return '<tr><td>' + cap(ymName(h.ym)) + '<div class="small muted">' + vn(k) + '</div></td>' + ['Ц', 'Ю', 'С', 'Отдел'].map(function (z) { var p = h.plans[k][z]; return '<td>' + num(h.fact[z]) + ' / ' + num(p) + '<div class="small">' + pct(h.fact[z] / p) + '</div></td>'; }).join('') + '</tr>';
-          }).join('') + '</tbody></table></div><div class="note">факт / план, ю. Для месяцев с двумя вариантами показан план 1.</div></div>';
+          }).join('') + '</tbody></table></div><div class="note">факт / план, млн ₽. Для месяцев с двумя вариантами показан план 1.</div></div>';
       }
       if (f.years && f.years.length) {
         html += '<div class="card fold"><h3>План/факт по годам</h3><div class="tw"><table class="t"><thead><tr><th>Год</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th><th>Год назад</th></tr></thead><tbody>' +
@@ -374,7 +387,7 @@
             var P = Y.isCur ? Y.toDate.plan1 : Y.plan.plan1;
             return '<tr><td><b>' + Y.y + '</b><div class="small muted">' + (Y.isCur ? 'январь — ' + MONTHS[Y.done - 1] + ', план на сегодня' : 'план 1') + '</div></td>' + ['Ц', 'Ю', 'С', 'Отдел'].map(function (z) { return '<td>' + num(Y.fact[z]) + ' / ' + num(P[z]) + '<div class="small">' + pct(Y.fact[z] / P[z]) + '</div></td>'; }).join('') +
               '<td>' + num(Y.ly['Отдел']) + '<div class="small ' + (Y.fact['Отдел'] >= Y.ly['Отдел'] ? 'pos' : 'neg') + '">' + (Y.ly['Отдел'] ? (Y.fact['Отдел'] >= Y.ly['Отдел'] ? '+' : '') + Math.round((Y.fact['Отдел'] / Y.ly['Отдел'] - 1) * 100) + '%' : '—') + '</div></td></tr>';
-          }).join('') + '</tbody></table></div><div class="note">факт / план, ю. Текущий год — к плану на сегодня (закрытые месяцы + текущий по рабочим дням), «Год назад» — за тот же период. Отдел включает «без региона».</div></div>';
+          }).join('') + '</tbody></table></div><div class="note">факт / план, млн ₽. Текущий год — к плану на сегодня (закрытые месяцы + текущий по рабочим дням), «Год назад» — за тот же период. Отдел включает «без региона».</div></div>';
       }
       html += '<div class="card fold"><h3>Приход по месяцам</h3><div class="tw"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Без рег.</th><th>Отдел</th></tr></thead><tbody>' +
         f.byMonth.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m['Ц']) + '</td><td>' + num(m['Ю']) + '</td><td>' + num(m['С']) + '</td><td>' + num(m['Б']) + '</td><td><b>' + num(m['Отдел']) + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>';
@@ -405,7 +418,7 @@
         '<div class="bar" title="Чёрная риска — где нужно быть сегодня"><i style="width:' + Math.min(100, r0 * 100).toFixed(1) + '%"></i>' + (closed ? '' : '<u style="left:' + Math.min(100, pace * 100).toFixed(1) + '%"></u>') + '</div></div>';
     }).join('') + '</div>';
     var lyT = Y.ly['Отдел'], fT = Y.fact['Отдел'];
-    h += '<div class="note">Год назад за тот же период: ' + u(lyT) + (lyT ? ' (' + (fT >= lyT ? '+' : '') + Math.round((fT / lyT - 1) * 100) + '%)' : '') + '. Без региона за год: ' + u(Y.fact['Б']) + ' — входит только в отдел. План года — сумма месячных планов' + (Y.auto ? '; ' + Y.auto + ' мес. из 12 — расчётные (рекорд месяца +10%: регионы — от своих рекордов, отдел — от рекорда отдела), остальные утверждённые' : '') + '. ю = млн ₽, приход денег.</div></div>';
+    h += '<div class="note">Год назад за тот же период: ' + u(lyT) + (lyT ? ' (' + (fT >= lyT ? '+' : '') + Math.round((fT / lyT - 1) * 100) + '%)' : '') + '. Без региона за год: ' + u(Y.fact['Б']) + ' — входит только в отдел. План года — сумма месячных планов' + (Y.auto ? '; ' + Y.auto + ' мес. из 12 — расчётные (рекорд месяца +10%: регионы — от своих рекордов, отдел — от рекорда отдела), остальные утверждённые' : '') + '. Суммы — в млн ₽, приход денег.</div></div>';
     return h;
   }
   function bindRefresh(w) {
@@ -451,7 +464,7 @@
       var d = Math.round((sx - L) / (W - L - R) * (days - 1)) + 1; d = Math.max(1, Math.min(days, d));
       var X = x(d); cx.setAttribute('x1', X); cx.setAttribute('x2', X); cx.style.display = '';
       var rows = '', ds = '';
-      series.forEach(function (s) { var v = s.values[d - 1]; if (v == null) return; rows += '<div><span style="color:' + s.color + '">●</span> ' + esc(s.name) + ': <b>' + num(v, 1) + ' ю</b></div>'; ds += '<circle cx="' + X + '" cy="' + y(v) + '" r="4" fill="' + s.color + '" stroke="var(--surface)" stroke-width="2"/>'; });
+      series.forEach(function (s) { var v = s.values[d - 1]; if (v == null) return; rows += '<div><span style="color:' + s.color + '">●</span> ' + esc(s.name) + ': <b>' + num(v, 1) + ' млн</b></div>'; ds += '<circle cx="' + X + '" cy="' + y(v) + '" r="4" fill="' + s.color + '" stroke="var(--surface)" stroke-width="2"/>'; });
       dots.innerHTML = ds;
       tip.innerHTML = '<div class="small muted">' + d + ' ' + mName + '</div>' + rows; tip.style.display = 'block';
       var px = X * r.width / W, tw = tip.offsetWidth;
@@ -1051,14 +1064,14 @@
     if (!box) return;
     api('/api/income').then(function (x) {
       var dd = function (p) { if (!p.sum) return 'пока нет поступлений' + (p.ly ? ' · год назад ' + num(p.ly, 1) : ''); if (!p.ly) return ''; var c = p.sum / p.ly - 1; return '<span class="' + (c >= 0 ? 'pos' : 'neg') + '">' + (c >= 0 ? '+' : '') + Math.round(c * 100) + '%</span> к прошлому году (' + num(p.ly, 1) + ')'; };
-      var tile = function (k, p, sub) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + num(p.sum, p.sum < 10 ? 2 : 1) + ' ю</div><div class="s">' + (sub || dd(p)) + '</div></div>'; };
+      var tile = function (k, p, sub) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + num(p.sum, p.sum < 10 ? 2 : 1) + ' млн</div><div class="s">' + (sub || dd(p)) + '</div></div>'; };
       var mx = 0; x.last14.forEach(function (d) { if (d.sum > mx) mx = d.sum; });
       var ymx = 0; x.years.forEach(function (y) { if (y.sum > ymx) ymx = y.sum; });
       box.innerHTML = '<div class="card"><h2>Приход денег</h2><div class="tiles">' + tile('Сегодня', x.today) + tile('Эта неделя', x.week) + tile('Этот месяц', x.month) + tile('С начала года', x.year) +
         tile('Вся история', x.all, 'с ' + x.all.from.split('-').reverse().join('.')) + '</div><div class="note">ю = млн ₽, банк + касса ООО «АМИНАТРЕЙД», как в «Выполнении». Сравнение — с тем же периодом прошлого года.</div></div>' +
         '<div class="card fold"><h3>Последние 14 дней</h3><div class="tw"><table class="t"><tbody>' + x.last14.slice().reverse().map(function (d) { return '<tr><td>' + dayLabel(d.d) + '</td><td class="l" style="width:55%"><div class="bar" style="margin:0;height:8px"><i style="width:' + (mx ? d.sum / mx * 100 : 0).toFixed(1) + '%"></i></div></td><td>' + num(d.sum, 2) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
         '<div class="card fold"><h3>По годам</h3><div class="tw"><table class="t"><thead><tr><th>Год</th><th></th><th>Центр</th><th>Юг</th><th>Север</th><th>Без рег.</th><th>Всего</th></tr></thead><tbody>' + x.years.slice().reverse().map(function (y) { return '<tr><td>' + y.y + '</td><td class="l" style="width:30%"><div class="bar" style="margin:0;height:8px"><i style="width:' + (ymx ? y.sum / ymx * 100 : 0).toFixed(1) + '%"></i></div></td><td>' + num(y['Ц']) + '</td><td>' + num(y['Ю']) + '</td><td>' + num(y['С']) + '</td><td>' + num(y['Б']) + '</td><td><b>' + num(y.sum) + '</b></td></tr>'; }).join('') + '</tbody></table></div><div class="note">Текущий год — по сегодняшний день.</div></div>' +
-        '<div class="card fold"><h3>По месяцам</h3><div class="tw"><table class="t"><tbody>' + x.months.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m.sum) + ' ю</td></tr>'; }).join('') + '</tbody></table></div></div>';
+        '<div class="card fold"><h3>По месяцам</h3><div class="tw"><table class="t"><tbody>' + x.months.slice().reverse().map(function (m) { return '<tr><td>' + cap(ymName(m.ym)) + '</td><td>' + num(m.sum) + ' млн</td></tr>'; }).join('') + '</tbody></table></div></div>';
     }).catch(function () { box.innerHTML = ''; });
   }
 
@@ -1252,12 +1265,12 @@
       var t = f.today;
       var html = '<div class="card"><h3>' + cap(ymName(f.ym)) + ': куда приходим</h3><div class="note" style="margin-top:0">Сегодня ' + t.slice(8, 10) + '.' + t.slice(5, 7) + ' · до конца месяца ' + f.remIncl + ' раб. дн. (включая сегодня) из ' + f.wdAll + '</div>' +
         '<div class="tiles" style="margin-top:12px">' +
-        '<div class="tile"><div class="k">Факт отдела</div><div class="v">' + mln(dept.fact) + ' ю</div><div class="s">' + (p0 ? pct(dept.fact / p0) + ' плана' : '') + '</div></div>' +
-        '<div class="tile"><div class="k">Прогноз по датам оплаты</div><div class="v">' + mln(dept.byDates) + ' ю</div><div class="s">' + (p0 ? pct(dept.byDates / p0) + ' плана ' : '') + chip(dept) + '</div></div>' +
-        '<div class="tile"><div class="k">Прогноз по прошлым месяцам</div><div class="v">' + mln(dept.bySeason) + ' ю</div><div class="s">' + (p0 && dept.bySeason ? pct(dept.bySeason / p0) + ' плана' : '') + '</div></div>' +
-        (gap != null ? '<div class="tile"><div class="k">' + (gap > 0 ? 'Не хватает до плана' : 'Запас над планом') + '</div><div class="v ' + (gap > 0 ? 'neg' : 'pos') + '">' + mln(Math.abs(gap)) + ' ю</div><div class="s">' + (gap > 0 && f.remIncl ? 'нужно ' + mln(gap / f.remIncl, 1) + ' ю в день сверх ожидаемого' : 'по датам оплаты') + '</div></div>' : '') +
-        '<div class="tile"><div class="k">Резерв: долги клиентов</div><div class="v">' + mln(dept.debt) + ' ю</div><div class="s">отгружено, не оплачено</div></div>' +
-        '</div>' + (vk.length > 1 ? '<div class="note">Недобор и проценты — к плану 1 (' + mln(pl(dept, 'plan1')) + ' ю); план 2 — ' + mln(pl(dept, 'plan2')) + ' ю.</div>' : '') +
+        '<div class="tile"><div class="k">Факт отдела</div><div class="v">' + mln(dept.fact) + ' млн</div><div class="s">' + (p0 ? pct(dept.fact / p0) + ' плана' : '') + '</div></div>' +
+        '<div class="tile"><div class="k">Прогноз по датам оплаты</div><div class="v">' + mln(dept.byDates) + ' млн</div><div class="s">' + (p0 ? pct(dept.byDates / p0) + ' плана ' : '') + chip(dept) + '</div></div>' +
+        '<div class="tile"><div class="k">Прогноз по прошлым месяцам</div><div class="v">' + mln(dept.bySeason) + ' млн</div><div class="s">' + (p0 && dept.bySeason ? pct(dept.bySeason / p0) + ' плана' : '') + '</div></div>' +
+        (gap != null ? '<div class="tile"><div class="k">' + (gap > 0 ? 'Не хватает до плана' : 'Запас над планом') + '</div><div class="v ' + (gap > 0 ? (f.wdAll && f.wdDone / f.wdAll < 0.15 ? '' : 'neg') : 'pos') + '">' + mln(Math.abs(gap)) + ' млн</div><div class="s">' + (gap > 0 && f.remIncl ? 'нужно ' + mln(gap / f.remIncl, 1) + ' млн в день сверх ожидаемого' : 'по датам оплаты') + '</div></div>' : '') +
+        '<div class="tile"><div class="k">Резерв: долги клиентов</div><div class="v">' + mln(dept.debt) + ' млн</div><div class="s">отгружено, не оплачено</div></div>' +
+        '</div>' + (vk.length > 1 ? '<div class="note">Недобор и проценты — к плану 1 (' + mln(pl(dept, 'plan1')) + ' млн); план 2 — ' + mln(pl(dept, 'plan2')) + ' млн.</div>' : '') +
         '<div class="note">' + [updLine(f.status.fact, 'Факт из мс:'), updLine(f.status.crm, 'заказы:')].filter(Boolean).join(' · ') + '</div></div>';
       // регионы
       html += '<div class="card"><h3>Регионы</h3><div class="tw"><table class="t"><thead><tr><th>Регион</th>' + vk.map(function (k) { return '<th>' + vn(k) + '</th>'; }).join('') + '<th>Факт</th><th>+ ожидается</th><th>= прогноз</th><th>% плана</th><th>По прошлым мес.</th><th>По темпу</th><th>Не хватает</th><th>Долги</th></tr></thead><tbody>' +
@@ -1265,7 +1278,7 @@
           var p = pl(r, k0), g = p != null ? p - r.byDates : null;
           return '<tr class="' + (r.z === 'Отдел' ? 'tot' : '') + '"><td>' + esc(r.name) + '</td>' + vk.map(function (k) { return '<td>' + mln(pl(r, k)) + '</td>'; }).join('') + '<td>' + mln(r.fact) + '</td><td>' + mln(r.exp) + '</td><td><b>' + mln(r.byDates) + '</b></td><td>' + (p ? pct(r.byDates / p) + ' ' + chip(r) : '—') + '</td><td>' + mln(r.bySeason) + '</td><td>' + mln(r.byRate) + '</td><td class="' + (g > 0 ? 'neg' : 'pos') + '">' + (g == null ? '—' : (g > 0 ? mln(g) : '+' + mln(-g))) + '</td><td>' + mln(r.debt) + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
-        '<div class="note"><b>Прогноз по датам оплаты</b> = факт + заказы с «Датой оплаты» до конца месяца (не больше неоплаченного остатка заказа). <b>По прошлым месяцам</b> — сколько обычно приходит в оставшиеся дни (медиана за 12 месяцев). <b>По темпу</b> — нынешний темп в день × все рабочие дни. Если «по прошлым месяцам» заметно выше «по датам» — у менеджеров не проставлены даты оплаты, деньги придут «без предупреждения» или их надо дожимать. Всё в ю (млн ₽), методика Десанта.</div></div>';
+        '<div class="note"><b>Прогноз по датам оплаты</b> = факт + заказы с «Датой оплаты» до конца месяца (не больше неоплаченного остатка заказа). <b>По прошлым месяцам</b> — сколько обычно приходит в оставшиеся дни (медиана за 12 месяцев). <b>По темпу</b> — нынешний темп в день × все рабочие дни. Если «по прошлым месяцам» заметно выше «по датам» — у менеджеров не проставлены даты оплаты, деньги придут «без предупреждения» или их надо дожимать. Всё в млн ₽, методика Десанта.</div></div>';
       // кто может закрыть разрыв
       html += '<div class="card fold"><h3>Где взять недостающее: резерв по менеджерам</h3><div class="tw"><table class="t"><thead><tr><th>Менеджер</th><th>Факт</th><th>Ожидается до конца мес.</th><th>Обещали, не пришло</th><th>Оплаты 1–15 след. мес.</th><th>Долги</th></tr></thead><tbody>' +
         ['Ц', 'Ю', 'С'].map(function (z) {
@@ -1279,9 +1292,9 @@
       html += '<div class="grid"><div class="card fold"><h3>Что отгружаем в ' + MONTHS[+f.ym.slice(5) - 1].replace(/ь$/, 'е').replace(/й$/, 'е').replace(/т$/, 'те') + '</h3>' + groupBars(f.products.tot, f.products.cls, f.products.own) +
         '<div class="note">Отгрузки отдела РФ, млн ₽. Своё производство — ' + pct(os.share) + ' отгрузок.</div></div>' +
         '<div class="card fold"><h3>Своё производство и сопутка по регионам</h3>' + regionShares(f.products, f.products.own) +
-        (f.next && f.next.plans ? '<h3 style="margin-top:16px">' + cap(ymName(f.next.ym)) + ' — задел</h3><div class="note" style="margin-top:0">План: ' + Object.keys(f.next.plans).map(function (k) { return vn(k) + ' ' + num(f.next.plans[k]['Отдел']) + ' ю'; }).join(' · ') + '. Уже стоят даты оплаты на <b>' + mln(f.next.exp) + ' ю</b>.</div>' : '') + '</div></div>';
+        (f.next && f.next.plans ? '<h3 style="margin-top:16px">' + cap(ymName(f.next.ym)) + ' — задел</h3><div class="note" style="margin-top:0">План: ' + Object.keys(f.next.plans).map(function (k) { return vn(k) + ' ' + num(f.next.plans[k]['Отдел']) + ' млн'; }).join(' · ') + '. Уже стоят даты оплаты на <b>' + mln(f.next.exp) + ' млн</b>.</div>' : '') + '</div></div>';
       // списки
-      html += details('Ожидаемые оплаты до конца месяца · ' + f.expList.length + ' · ' + mln(f.expList.reduce(function (s, r) { return s + r.exp; }, 0)) + ' ю', orderTable(f.expList), false);
+      html += details('Ожидаемые оплаты до конца месяца · ' + f.expList.length + ' · ' + mln(f.expList.reduce(function (s, r) { return s + r.exp; }, 0)) + ' млн', orderTable(f.expList), false);
       if (f.lateList.length) html += details('<span class="neg">Обещали в этом месяце, но не пришло · ' + f.lateList.length + '</span>', orderTable(f.lateList, 'Не пришло'), true);
       if (f.nextList.length) html += details('Можно ускорить: оплаты 1–15 ' + MONTHS_GEN[+f.next.ym.slice(5) - 1] + ' · ' + f.nextList.length, orderTable(f.nextList), false);
       if (f.noSum.length) html += details('<span class="neg">⚠️ Дата оплаты есть, «Сумма оплаты» не заполнена · ' + f.noSum.length + '</span>', orderTable(f.noSum, 'Остаток'), false);
@@ -1507,7 +1520,7 @@
       // средний приход по календарным месяцам: каждый месяц — среднее всех закрытых таких же месяцев с декабря 2024 (решение РОП 01.12.2026; окно растёт: 2027, 2028… добавляются сами; текущий месяц не берём)
       var html = '', d0 = new Date(), curYm = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0');
       var fk = Object.keys(j.fact || {}).filter(function (k) { return k >= '2024-12' && k < curYm; }).sort();
-      html += '<div class="card"><h3>Настройки планов</h3>' + (ED
+      var setHtml = '<div class="card"><h3>Настройки планов</h3>' + (ED
         ? '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="small">Надбавка к рекорду, %<br><input id="pAdd" type="number" min="0" max="100" step="1" value="' + ST.addPct + '" style="width:90px"></label>' +
           '<label class="small">План минимум, % от среднего<br><input id="pMin" type="number" min="1" max="200" step="1" value="' + ST.minPct + '" style="width:90px"></label><button id="pSave" class="btn">Сохранить</button><span id="pMsg" class="small"></span></div>' +
           '<div class="note">Надбавка меняет все планы, которые приложение считает само; поставленные вручную («утв.») не трогает. Любую сумму плана и плана минимум можно поменять в таблицах ниже — нажмите на число.</div>'
@@ -1522,7 +1535,7 @@
         var avgCell = function (v, bold, mi, z) { var mn = minOf(mi, z, v); totMin[z] += mn.v;
           return (bold ? '<b>' : '') + num(v) + (bold ? '</b>' : '') + '<div class="small ' + (mn.man ? '' : 'muted') + '">мин. ' + edv(mn.v, 'data-min="' + mi + '" data-z="' + z + '"', mn.man) + (mn.man ? ' <span class="muted">вручную</span>' : '') + '</div>'; };
         var minRow = function (label, div) { return '<tr class="tot"><td>' + label + '</td>' + ZS.map(function (z) { return '<td>' + num(tot[z] / div) + '<div class="small">мин. ' + num(totMin[z] / div) + '</div></td>'; }).join('') + '</tr>'; };
-        html += '<div class="card"><h3>Средний приход денег по месяцам, ю</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — <b>план минимум</b> (мин.) = ' + num(ST.minPct, 0) + '% от среднего; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
+        html += '<div class="card"><h3>Средний приход денег по месяцам, млн ₽</h3><div class="note" style="margin-top:0">Каждый месяц — среднее за все годы с декабря 2024 (' + ymS(fk[0]) + ' — ' + ymS(fk[fk.length - 1]) + '). Под средним — <b>план минимум</b> (мин.) = ' + num(ST.minPct, 0) + '% от среднего; под отделом ещё факт каждого года. Методика Десанта, регионы — по нынешним владельцам клиентов.</div>' +
           '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Отдел</th></tr></thead><tbody>';
         for (var mi = 1; mi <= 12; mi++) {
           var ks = byM[mi]; if (!ks) continue;
@@ -1534,7 +1547,9 @@
         html += minRow('Год', 1) + minRow('В среднем в месяц', nm) +
           '</tbody></table></div><div class="note">Отдел больше суммы регионов на клиентов без региона.' + (ED ? ' Чтобы поменять план минимум, нажмите на число после «мин.» и введите своё; пустое поле — вернуть расчёт.' : '') + '</div></div>';
       }
-      html += '<div class="card"><h3>План прихода денег, ю</h3>' +
+      // порядок (решение РОП 01.12.2026): сначала сам план, ниже средний приход и план минимум, внизу — настройки
+      var avgHtml = html; html = '';
+      html += '<div class="card"><h3>План прихода денег, млн ₽</h3>' +
         '<div class="note" style="margin-top:0">Две части плана, обе +' + num(ST.addPct, 0) + '% к рекорду. <b>Регион</b>: рекорд региона в этом месяце прошлых лет. <b>Отдел</b>: рекорд всего отдела в этом месяце прошлых лет, отдельно от регионов. Бонус: 10% за план региона + 10% за план отдела.</div>' +
         '<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Месяц</th><th>Центр</th><th>Юг</th><th>Север</th><th>Сумма регионов</th><th>Отдел</th></tr></thead><tbody>';
       var year = '', T = {};
@@ -1555,7 +1570,8 @@
           '<td class="small muted">' + num(p['Ц'] + p['Ю'] + p['С']) + '</td>' + cell('Отдел', true) + '</tr>';
       });
       Object.keys(T).forEach(function (y) { var t = T[y]; html += '<tr class="tot"><td>Итого ' + y + '</td><td>' + num(t['Ц']) + '</td><td>' + num(t['Ю']) + '</td><td>' + num(t['С']) + '</td><td class="small">' + num(t['Ц'] + t['Ю'] + t['С']) + '</td><td>' + num(t['Отдел']) + '</td></tr>'; });
-      html += '</tbody></table></div><div class="note">Округление до 0,5 ю. <span style="color:var(--accent);font-weight:600">рек.</span> — лучший этот же месяц за прошлые годы и его год. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, поставленный вручную, остальные приложение считает само.' + (ED ? ' Нажмите на сумму плана, чтобы поменять её (пусто — вернуть расчёт); ↺ — вернуть весь месяц к расчёту.' : '') + '</div></div>';
+      html += '</tbody></table></div><div class="note">Округление до 0,5 млн. <span style="color:var(--accent);font-weight:600">рек.</span> — лучший этот же месяц за прошлые годы и его год. Зелёная ячейка и ✓ — план выполнен. «Сумма регионов» — для сравнения: план отдела считается от рекорда отдела и может быть меньше. «утв.» — план, поставленный вручную, остальные приложение считает само.' + (ED ? ' Нажмите на сумму плана, чтобы поменять её (пусто — вернуть расчёт); ↺ — вернуть весь месяц к расчёту.' : '') + '</div></div>';
+      html += avgHtml + setHtml;
       w.innerHTML = html;
       if (!ED) return;
       var save = function (b) { return api('/api/plans/save', { json: b }).then(function (r) { if (!r.ok) { alert(r.msg || 'Не сохранилось'); return; } plansWidget(w); }).catch(function (e) { alert('Не сохранилось: ' + e.message); }); };
