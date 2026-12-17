@@ -482,7 +482,7 @@
   function niceMax(v) { var p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
 
   // ---------- деньги: план поступлений и поступления ----------
-  var moneyState = { tab: 'plan', pp: 'week', ip: 'month' };
+  var moneyState = { tab: 'plan', pp: 'week', ip: 'month', range: null };
   function rub(x) { return x == null || !isFinite(x) ? '—' : Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ₽'; }
   function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function dayLabel(s) { var d = new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return s.slice(8, 10) + '.' + s.slice(5, 7) + ' ' + ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][d.getDay()]; }
@@ -493,7 +493,7 @@
     var n1 = new Date(t.getFullYear(), t.getMonth() + 1, 1), nEnd = new Date(t.getFullYear(), t.getMonth() + 2, 0), p1 = new Date(t.getFullYear(), t.getMonth() - 1, 1), pEnd = new Date(t.getFullYear(), t.getMonth(), 0);
     var y1 = add(t, -1), y2 = add(t, -1); if (t.getDay() === 1) y1 = add(t, -3); else if (t.getDay() === 0) { y1 = add(t, -2); y2 = add(t, -2); }
     return {
-      plan: [['today', 'Сегодня', t, t], ['tomorrow', 'Завтра', add(t, 1), add(t, 1)], ['week', 'Эта неделя', mon, add(mon, 6)], ['rest', 'Остаток месяца', t, mEnd], ['month', 'Весь месяц', m1, mEnd], ['next', cap(MONTHS[n1.getMonth()]), n1, nEnd]],
+      plan: [['today', 'Сегодня', t, t], ['tomorrow', 'Завтра', add(t, 1), add(t, 1)], ['after', 'Послезавтра', add(t, 2), add(t, 2)], ['week', 'Эта неделя', mon, add(mon, 6)], ['nextweek', 'Следующая неделя', add(mon, 7), add(mon, 13)], ['rest', 'Остаток месяца', t, mEnd], ['month', 'Весь месяц', m1, mEnd], ['next', cap(MONTHS[n1.getMonth()]), n1, nEnd]],
       inc: [['yday', 'Вчера', y1, y2], ['today', 'Сегодня', t, t], ['week', 'Эта неделя', mon, t], ['month', cap(MONTHS[t.getMonth()]), m1, t], ['prev', cap(MONTHS[p1.getMonth()]), p1, pEnd]], today: iso(t), m1: iso(m1)
     };
   }
@@ -514,6 +514,47 @@
     }).join('') + '</tbody></table></div>';
   }
   function tgHtml(s) { return esc(s).replace(/&lt;(\/?)(b|i|pre|code)&gt;/g, '<$1$2>').replace(/&amp;(lt|gt|amp|quot);/g, '&$1;'); }
+  // «Ожидается по неделям и дням»: все недели (пн–вс, обрезанные по месяцу) текущего и следующего месяца,
+  // а для текущего месяца — ещё и дни с сегодняшнего по конец месяца. Строки кликабельны (data-a/data-b).
+  function planWeeksHtml(rows, selA, selB) {
+    var t = new Date(); t.setHours(0, 0, 0, 0);
+    var add = function (d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    var mon = add(t, -((t.getDay() + 6) % 7)), nextMon = add(mon, 7).getTime();
+    var D = {};
+    rows.forEach(function (r) { var d = D[r.date] = D[r.date] || { s: 0, n: 0 }; d.s += r.pay || 0; d.n++; });
+    var dm = function (d) { return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2); };
+    var body = '';
+    for (var mi = 0; mi < 2; mi++) {
+      var my = new Date(t.getFullYear(), t.getMonth() + mi, 1), mlast = new Date(t.getFullYear(), t.getMonth() + mi + 1, 0);
+      var curM = mi === 0, ws = [], c = my, we, k, i, w, d, x, s, n, ms = 0, mn = 0;
+      while (c <= mlast) {
+        we = add(c, 6 - ((c.getDay() + 6) % 7)); if (we > mlast) we = mlast;
+        ws.push({ a: new Date(c), b: new Date(we), s: 0, n: 0 });
+        c = add(we, 1);
+      }
+      for (i = 0; i < ws.length; i++) {
+        for (k = ws[i].a; k <= ws[i].b; k = add(k, 1)) { d = D[iso(k)]; if (d) { ws[i].s += d.s; ws[i].n += d.n; } }
+        ms += ws[i].s; mn += ws[i].n;
+      }
+      body += '<tr class="grp"><td colspan="3">' + cap(MONTHS[my.getMonth()]) + ' ' + my.getFullYear() + ' · всего ' + rub(ms) + ' · заказов: ' + mn + '</td></tr>';
+      for (i = 0; i < ws.length; i++) {
+        w = ws[i];
+        var wa = iso(w.a), wb = iso(w.b), lbl = (i + 1) + '-я неделя · ' + dm(w.a) + '–' + dm(w.b);
+        if (t >= w.a && t <= w.b) lbl += ' · эта';
+        else if (add(w.a, -((w.a.getDay() + 6) % 7)).getTime() === nextMon) lbl += ' · следующая';
+        body += '<tr data-a="' + wa + '" data-b="' + wb + '" style="cursor:pointer"' + (selA === wa && selB === wb ? ' class="grp2"' : '') + '><td>' + lbl + '</td><td>' + rub(w.s) + '</td><td>' + w.n + '</td></tr>';
+        if (curM && w.b >= t) {
+          for (d = w.a < t ? t : w.a; d <= w.b; d = add(d, 1)) {
+            var dk = iso(d), diff = Math.round((d - t) / 86400000), pre = diff === 0 ? 'Сегодня' : diff === 1 ? 'Завтра' : diff === 2 ? 'Послезавтра' : '';
+            x = D[dk] || { s: 0, n: 0 };
+            body += '<tr data-a="' + dk + '" data-b="' + dk + '" style="cursor:pointer"' + (selA === dk && selB === dk ? ' class="grp2"' : '') + '><td style="padding-left:18px">' + (pre ? pre + ' · ' : '') + dayLabel(dk) + '</td><td>' + rub(x.s) + '</td><td>' + x.n + '</td></tr>';
+          }
+        }
+      }
+    }
+    return '<div class="card" id="mweeks"><h3>Ожидается по неделям и дням</h3><div class="tw"><table class="t"><thead><tr><th class="l">Период</th><th>Сумма</th><th>Заказов</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<div class="note">Суммы — заказы по «Дате оплаты» (методика Десанта); нажмите на неделю или день, чтобы посмотреть заказы за этот период.</div></div>';
+  }
   function moneyWidget(w) {
     w.innerHTML = '<div class="loading">Загружаю…</div>';
     api('/api/money').then(function (j) {
@@ -524,15 +565,16 @@
         (STATIC ? '' : '<button class="btn" id="mrf" type="button">' + (j.running ? '⏳ Обновляю…' : '↻ Обновить из мс') + '</button>') + '</div>' +
         '<div class="note">Данные МойСклад на ' + esc(upd) + (STATIC ? ' · копия обновляется каждые 2 часа' : ' · обновляются каждый час с 8 до 20') + '</div></div>';
       if (st.tab === 'plan') {
-        var per = P.plan.filter(function (x) { return x[0] === st.pp; })[0] || P.plan[2], a = iso(per[2]), b = iso(per[3]);
+        var per = P.plan.filter(function (x) { return x[0] === st.pp; })[0] || P.plan.filter(function (x) { return x[0] === 'week'; })[0], a = st.range ? st.range.a : iso(per[2]), b = st.range ? st.range.b : iso(per[3]);
         var ok = j.plan.filter(function (r) { return r.ok && r.date && r.date >= a && r.date <= b; });
         var noSum = ok.filter(function (r) { return !r.pay; });
         var val = function (r) { return r.pay || 0; };
         var tot = ok.reduce(function (s, r) { return s + val(r); }, 0);
-        html += '<div class="card"><div class="seg" id="mper">' + P.plan.map(function (x) { return '<button type="button" data-p="' + x[0] + '" class="' + (x[0] === per[0] ? 'on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' +
+        html += '<div class="card"><div class="seg" id="mper">' + P.plan.map(function (x) { return '<button type="button" data-p="' + x[0] + '" class="' + (!st.range && x[0] === per[0] ? 'on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' +
           '<div class="tiles" style="margin-top:12px"><div class="tile"><div class="k">Ожидается по «Дате оплаты»</div><div class="v">' + rub(tot) + '</div><div class="s">' + ok.length + ' заказ(ов) · ' + dayLabel(a) + (a !== b ? ' – ' + dayLabel(b) : '') + '</div></div>' +
           ['Центр', 'Юг', 'Север'].map(function (z) { var s = ok.filter(function (r) { return r.zone === z; }).reduce(function (x, r) { return x + val(r); }, 0); return '<div class="tile"><div class="k">' + z + '</div><div class="v">' + rub(s) + '</div><div class="s">' + pct(tot ? s / tot : 0) + '</div></div>'; }).join('') + '</div>' +
           (noSum.length ? '<div class="note err">⚠️ Не заполнена «Сумма оплаты»: ' + noSum.length + ' — ' + noSum.map(function (r) { return esc(r.num); }).join(', ') + '</div>' : '') + '</div>';
+        html += planWeeksHtml(j.plan.filter(function (r) { return r.ok && r.date; }), a, b);
         html += '<div class="grid"><div class="card fold"><h3>По дням</h3>' + byDayTable(ok, 'date', val) + '</div><div class="card fold"><h3>По регионам и менеджерам</h3>' + byZoneMgr(ok, val) + '</div></div>';
         html += '<div class="card fold"><h3>Заказы</h3><div class="tw" style="max-height:70vh"><table class="t"><thead><tr><th>Дата оплаты</th><th class="l">Клиент</th><th class="l">Менеджер</th><th>Заказ</th><th>Сумма оплаты</th><th>Сумма заказа</th><th>Уже оплачено</th></tr></thead><tbody>' +
           ok.slice().sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : (y.pay || 0) - (x.pay || 0); }).map(function (r) {
@@ -564,7 +606,13 @@
       }
       w.innerHTML = html;
       w.querySelector('#mtab').addEventListener('click', function (e) { var t = e.target.getAttribute('data-t'); if (t) { moneyState.tab = t; moneyWidget(w); } });
-      var mp = w.querySelector('#mper'); if (mp) mp.addEventListener('click', function (e) { var p = e.target.getAttribute('data-p'); if (!p) return; if (moneyState.tab === 'plan') moneyState.pp = p; else moneyState.ip = p; moneyWidget(w); });
+      var mp = w.querySelector('#mper'); if (mp) mp.addEventListener('click', function (e) { var p = e.target.getAttribute('data-p'); if (!p) return; if (moneyState.tab === 'plan') { moneyState.pp = p; moneyState.range = null; } else moneyState.ip = p; moneyWidget(w); });
+      var mw = w.querySelector('#mweeks'); if (mw) mw.addEventListener('click', function (e) {
+        var el = e.target; while (el && el !== mw && !(el.getAttribute && el.getAttribute('data-a'))) el = el.parentNode;
+        if (!el || el === mw) return;
+        var ra = el.getAttribute('data-a'), rb = el.getAttribute('data-b'); if (!ra || !rb) return;
+        moneyState.range = { a: ra, b: rb }; moneyWidget(w);
+      });
       bindMoneyRefresh(w);
     }).catch(function (e) { w.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
   }
