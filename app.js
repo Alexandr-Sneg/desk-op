@@ -96,6 +96,7 @@
     if (p === '/api/training') return D.trainingBlob ? blobJson(D.trainingBlob) : Promise.reject(new Error('Нет данных обучения'));
     if (p === '/api/training/answers') { var tb = (D.trainingAnswers || {})[q(url, 'mgr') + '|' + q(url, 'lesson')]; return tb ? blobJson(tb) : Promise.reject(new Error('Нет данных')); }
     if (p === '/api/competitors') return D.competitorsBlob ? blobJson(D.competitorsBlob) : Promise.resolve({ none: true });
+    if (p === '/api/ms-todo') return Promise.resolve((D.home && D.home.extra && D.home.extra.msTodo) || { none: true });
     if (p === '/api/actionpreview') { var ab = (D.previewBlobs || {})[q(url, 'id')]; return ab ? blobJson(ab) : Promise.resolve({ error: 'Детали правки есть на компе' }); }
     if (p === '/api/manager') { var mb = (D.managerBlobs || {})[q(url, 'm')]; return mb ? blobJson(mb) : Promise.resolve({ error: 'Нет данных' }); }
     if (p === '/api/products-hist') return D.productsHistBlob ? blobJson(D.productsHistBlob) : Promise.resolve({ none: true });
@@ -275,6 +276,7 @@
         }
         html += factStatusLine(f.status) + '</div>';
       }
+      html += msTodoCard((h.extra || {}).msTodo, { link: true });
       var acts = h.actions;
       html += '<div class="card"><h2>Ждут подтверждения</h2><div id="acts">' + (acts.length ? acts.map(actionHtml).join('') : '<div class="muted">Сейчас ничего не ждёт подтверждения. Правки в мс готовятся кнопками в разделах (задачи по засыпающим и долгам, передача клиента, цены по конкурентам) — и появляются здесь и в Telegram.</div>') +
         ((h.recent || []).length ? '<details style="margin-top:8px"><summary style="cursor:pointer" class="small">Недавние правки за неделю · ' + h.recent.length + '</summary><div style="margin-top:8px">' + h.recent.map(actionHtml).join('') + '</div></details>' : '') + '</div></div>';
@@ -634,11 +636,43 @@
   }
   function mgrSelect(cls, exclude) { return '<select class="' + cls + '"><option value="">Кому передать…</option>' + MGRS.filter(function (m) { return m !== exclude; }).map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select>'; }
 
+  // карточка «Требует внимания в МойСклад» (общая: Главная и «Прайсы и конкуренты»)
+  function msTodoCard(t, opts) {
+    if (!t || t.none) return '';
+    var nw = t.new || [], mi = t.missing || [], wr = t.warnings || [];
+    if (!nw.length && !mi.length && !wr.length) return '';
+    var d = String(t.date || ''), when = d.length >= 16 ? d.slice(8, 10) + '.' + d.slice(5, 7) + ' ' + d.slice(11, 16) : '';
+    var h = '<div class="card"><div class="row" style="justify-content:space-between"><h2>Требует внимания в МойСклад</h2>' +
+      (opts && opts.link ? '<a href="#prices" class="small">Прайсы и конкуренты →</a>' : '') + '</div>' +
+      '<div class="note">Проверено' + (when ? ' ' + esc(when) : '') + ' · список обновится при следующем обновлении прайсов по МС; когда всё поправим — карточка исчезнет.</div>';
+    if (nw.length) {
+      h += '<h3>Есть в МС, но нет в прайсах <span class="small muted">· ' + nw.length + '</span></h3><ul class="feed">' +
+        nw.map(function (x) {
+          return '<li><span class="what"><b>' + esc(x.code) + '</b>' + (x.art ? ' · ' + esc(x.art) : '') + ' · ' + esc(x.name) + (x.cat ? ' <span class="tag">' + esc(x.cat) + '</span>' : '') + '</span></li>';
+        }).join('') + '</ul>';
+    }
+    if (mi.length) {
+      h += '<h3>Есть в прайсах, но нет в МС · ' + mi.length + '</h3><ul class="feed">' +
+        mi.map(function (x) {
+          return '<li><span class="what"><b>' + esc(x.code) + '</b> · ' + esc(x.name) + (x.files ? ' <span class="small muted">в ' + esc(x.files) + ' прайсах</span>' : '') + '</span></li>';
+        }).join('') + '</ul>';
+    }
+    if (wr.length) {
+      h += '<h3>Ступени цен в МС не по убыванию · ' + wr.length + '</h3><ul class="feed">' +
+        wr.map(function (x) {
+          return '<li><span class="what">' + (x.art ? '<b>' + esc(x.art) + '</b> · ' : '') + esc(x.name) +
+            (x.files > 1 ? ' <span class="small muted">в ' + esc(x.files) + ' прайсах</span>' : '') +
+            (x.msg ? '<div class="small muted">' + esc(x.msg) + '</div>' : '') + '</span></li>';
+        }).join('') + '</ul>';
+    }
+    return h + '</div>';
+  }
   // ---------- «Цены → в мс» по конкурентному анализу ----------
   var priceState = { seg: 'pots', mode: 'prop' };
   function pricingWidget(w) {
-    w.innerHTML = '<div id="pjobs"></div><div id="pprop"><div class="loading">Загружаю предложения…</div></div>';
+    w.innerHTML = '<div id="pjobs"></div><div id="pmtodo"></div><div id="pprop"><div class="loading">Загружаю предложения…</div></div>';
     jobButtons(w.querySelector('#pjobs'), ['prices', 'comp'], 'Обновить прайсы и конкурентный анализ');
+    api('/api/ms-todo').then(function (t) { var el = w.querySelector('#pmtodo'); if (el) el.innerHTML = msTodoCard(t, {}); }).catch(function () {});
     var box = w.querySelector('#pprop');
     api('/api/competitors').then(function (c) {
       if (c.none || !c.segments) { box.innerHTML = '<div class="card">Предложений по ценам пока нет — нажмите «Обновить» у конкурентного анализа.</div>'; return; }
