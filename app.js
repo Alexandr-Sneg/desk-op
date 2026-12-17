@@ -641,7 +641,7 @@
     if (!t || t.none) return '';
     var nw = t.new || [], mi = t.missing || [], wr = t.warnings || [];
     if (!nw.length && !mi.length && !wr.length) return '';
-    var d = String(t.date || ''), when = d.length >= 16 ? d.slice(8, 10) + '.' + d.slice(5, 7) + ' ' + d.slice(11, 16) : '';
+    var d = String(t.date || ''), when = d.length >= 16 ? esc(d.slice(8, 10) + '.' + d.slice(5, 7) + ' ' + d.slice(11, 16)) : '';
     var h = '<div class="card"><div class="row" style="justify-content:space-between"><h2>Требует внимания в МойСклад</h2>' +
       (opts && opts.link ? '<a href="#prices" class="small">Прайсы и конкуренты →</a>' : '') + '</div>' +
       '<div class="note">Проверено' + (when ? ' ' + esc(when) : '') + ' · список обновится при следующем обновлении прайсов по МС; когда всё поправим — карточка исчезнет.</div>';
